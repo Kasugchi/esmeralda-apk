@@ -7,6 +7,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- Health Connect: solo lectura de pasos y ejercicio (y leer con la app cerrada, opcional) -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+
+    <queries>
+        <!-- Health Connect como app (Android 13 o anterior) -->
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/reglas_datos"
@@ -39,6 +49,28 @@
                     android:scheme="esmeralda" />
             </intent-filter>
         </activity>
+
+        <!-- Qué datos de salud se leen y para qué: Health Connect la exige y la abre él. -->
+        <activity
+            android:name=".PrivacidadActivity"
+            android:exported="true"
+            android:label="@string/privacidad_titulo">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Android 14+: «Ver uso de permisos» de Health Connect -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".PrivacidadActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Mantiene vivo el proceso mientras el juego está abierto (notificación «Esmeralda en marcha»). -->
         <service

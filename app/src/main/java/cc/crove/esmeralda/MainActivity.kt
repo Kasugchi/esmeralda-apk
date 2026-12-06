@@ -45,8 +45,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.launch
 import org.json.JSONTokener
 
 /**
@@ -98,6 +102,18 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
     private val pidePermisoAvisos =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* nada: es opcional */ }
+
+    private val pidePermisosSalud =
+        registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { concedidos ->
+            if (concedidos.containsAll(SincroPasos.PERMISOS)) {
+                SincroPasos.marcaConectados(this)
+                SincroPasos.programa(this)
+                SincroPasos.ahora(this)
+                Toast.makeText(this, R.string.pasos_conectados, Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, R.string.pasos_sin_permiso, Toast.LENGTH_LONG).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -265,6 +281,63 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         }
         arrancaServicio()
         pidePermisoAvisosUnaVez()
+        if (SincroPasos.conectados(this)) {
+            SincroPasos.programa(this)
+            SincroPasos.ahora(this) // con la app delante Health Connect siempre deja leer
+        }
+    }
+
+    // ───────────────────────── Pasos (Health Connect) ─────────────────────────
+
+    /** «Conectar pasos»: comprueba Health Connect y pide los permisos (solo cuando lo pide el usuario). */
+    private fun conectaPasos() {
+        when (HealthConnectClient.getSdkStatus(this)) {
+            HealthConnectClient.SDK_AVAILABLE -> lifecycleScope.launch {
+                val concedidos = try {
+                    HealthConnectClient.getOrCreate(this@MainActivity).permissionController.getGrantedPermissions()
+                } catch (e: Exception) {
+                    emptySet()
+                }
+                if (concedidos.containsAll(SincroPasos.PERMISOS)) {
+                    SincroPasos.marcaConectados(this@MainActivity)
+                    SincroPasos.programa(this@MainActivity)
+                    SincroPasos.ahora(this@MainActivity)
+                    Toast.makeText(this@MainActivity, R.string.pasos_ya_conectados, Toast.LENGTH_SHORT).show()
+                } else {
+                    pidePermisosSalud.launch(SincroPasos.PERMISOS + SincroPasos.PERMISO_SEGUNDO_PLANO)
+                }
+            }
+            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> ofreceHealthConnect()
+            else ->
+                if (Build.VERSION.SDK_INT < 34) {
+                    ofreceHealthConnect()
+                } else {
+                    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle(R.string.pasos_sin_hc_titulo)
+                        .setMessage(R.string.pasos_sin_hc_imposible)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                }
+        }
+    }
+
+    private fun ofreceHealthConnect() {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.pasos_sin_hc_titulo)
+            .setMessage(R.string.pasos_sin_hc)
+            .setPositiveButton(R.string.pasos_abrir_play) { _, _ ->
+                val app = "com.google.android.apps.healthdata"
+                try {
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$app&url=healthconnect%3A%2F%2Fonboarding"))
+                            .setPackage("com.android.vending"),
+                    )
+                } catch (e: ActivityNotFoundException) {
+                    abreFuera(Uri.parse("https://play.google.com/store/apps/details?id=$app"))
+                }
+            }
+            .setNegativeButton(R.string.pasos_ahora_no, null)
+            .show()
     }
 
     private fun juegoEnPantalla(): Boolean =
@@ -396,6 +469,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         val opciones = arrayOf(
             getString(R.string.menu_minimizar),
             getString(R.string.menu_actualizar),
+            getString(R.string.menu_pasos),
             getString(R.string.menu_diagnostico),
             getString(R.string.menu_cerrar),
         )
@@ -405,8 +479,9 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
                 when (i) {
                     0 -> moveTaskToBack(true)
                     1 -> buscaActualizacion()
-                    2 -> muestraDiagnostico()
-                    3 -> cierraConGuardado()
+                    2 -> conectaPasos()
+                    3 -> muestraDiagnostico()
+                    4 -> cierraConGuardado()
                 }
             }
             .setNegativeButton(R.string.menu_seguir, null)
@@ -442,6 +517,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("WebView: $webViewTxt")
             appendLine("Aislamiento: $estadoAislamiento")
+            appendLine("Pasos: ${if (SincroPasos.conectados(this@MainActivity)) "conectados" else "sin conectar"} · última: ${SincroPasos.ultima(this@MainActivity)}")
             appendLine("User agent: ${webView?.settings?.userAgentString}")
             appendLine("URL: ${webView?.url}")
             appendLine("JS: $resultadoJs")

@@ -20,6 +20,7 @@
     <string name="menu_titulo">Esmeralda %1$s</string>
     <string name="menu_minimizar">Minimizar</string>
     <string name="menu_actualizar">Buscar actualización</string>
+    <string name="menu_pasos">Conectar pasos</string>
     <string name="menu_diagnostico">Diagnóstico</string>
     <string name="diagnostico_copiar">Copiar</string>
     <string name="diagnostico_copiado">Diagnóstico copiado</string>
@@ -38,4 +39,16 @@
     <string name="notif_guardando">Guardando la partida…</string>
     <string name="notif_guardando_texto">Esmeralda se cerrará en cuanto la partida esté en la nube.</string>
     <string name="cerrando_subiendo">Subiendo la partida antes de cerrar…</string>
+
+    <!-- Pasos (Health Connect) -->
+    <string name="privacidad_titulo">Esmeralda y tus datos de salud</string>
+    <string name="privacidad_texto">Esmeralda lee de Health Connect, solo si le das permiso:\n\n• Tus pasos de cada día.\n• Tus sesiones de ejercicio (tipo y duración).\n\nDe los últimos 7 días, agrupados por día. Se mandan al servidor del juego (poke.crove.cc) asociados a tu cuenta para darte recompensas en el juego y para que el administrador vea el historial. No se lee nada más (ni ubicación, ni ritmo cardiaco, ni sueño), no se comparte con nadie y no se escribe nada en Health Connect.\n\nPuedes quitar el permiso cuando quieras en Health Connect; lo ya enviado se queda en el juego.</string>
+    <string name="pasos_sin_hc_titulo">Health Connect</string>
+    <string name="pasos_sin_hc">Para contar tus pasos, Esmeralda usa Health Connect, la app de Google que reúne los datos de salud del móvil (pasos de Google Fit, Samsung Health, tu reloj…). No está instalada o hay que actualizarla.</string>
+    <string name="pasos_sin_hc_imposible">Este móvil no tiene Health Connect, así que Esmeralda no puede leer tus pasos.</string>
+    <string name="pasos_abrir_play">Abrir Play Store</string>
+    <string name="pasos_ahora_no">Ahora no</string>
+    <string name="pasos_conectados">Pasos conectados: se enviarán al juego cada poco</string>
+    <string name="pasos_ya_conectados">Los pasos ya estaban conectados: enviando ahora</string>
+    <string name="pasos_sin_permiso">Sin permiso para leer los pasos: no se enviará nada</string>
 </resources>
