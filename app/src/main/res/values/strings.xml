@@ -51,4 +51,11 @@
     <string name="pasos_conectados">Pasos conectados: se enviarán al juego cada poco</string>
     <string name="pasos_ya_conectados">Los pasos ya estaban conectados: enviando ahora</string>
     <string name="pasos_sin_permiso">Sin permiso para leer los pasos: no se enviará nada</string>
+
+    <!-- Avisos (Firebase) -->
+    <string name="canal_regalos">Regalos</string>
+    <string name="canal_retos">Retos</string>
+    <string name="canal_incursiones">Incursiones</string>
+    <string name="canal_chat">Chat</string>
+    <string name="canal_admin">Admin</string>
 </resources>

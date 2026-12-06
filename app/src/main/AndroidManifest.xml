@@ -72,6 +72,21 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Avisos del juego (Firebase Cloud Messaging) -->
+        <service
+            android:name=".AvisosFcm"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notificacion" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="admin" />
+
         <!-- Mantiene vivo el proceso mientras el juego está abierto (notificación «Esmeralda en marcha»). -->
         <service
             android:name=".ServicioJuego"

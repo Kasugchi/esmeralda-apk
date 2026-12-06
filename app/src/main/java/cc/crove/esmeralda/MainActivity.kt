@@ -75,6 +75,9 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     private val consola = RegistroConsola()
     private var estadoAislamiento = "sin comprobar"
 
+    /** Sección de la web que hay que abrir cuando el juego esté cargado (aviso tocado). */
+    private var seccionPendiente: String? = null
+
     /** Ya se ha intentado renovar solo por Chrome en este arranque (evita el bucle). */
     private var intentoAutoHecho = false
 
@@ -131,6 +134,8 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         pantallaCompleta()
         respetaTecladoYMuesca(caja)
         ServicioJuego.alCerrar = alCerrar
+        Avisos.creaCanales(this)
+        apuntaSeccion(intent)
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -161,6 +166,8 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        apuntaSeccion(intent)
+        abreSeccionPendiente()
         val enlace = intent.data
         // Sin login en curso, un esmeralda://login suelto no toca nada.
         if (esEnlaceLogin(enlace) && almacen.state() != null) procesaEnlaceLogin(enlace!!)
@@ -227,6 +234,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             return
         }
         almacen.guarda(d)
+        Avisos.registraToken(this, forzar = true) // sesión nueva: el servidor asocia el token a esta cuenta
         // Sesión nueva y larga: si dentro de semanas vuelve a caducar, habrá otro intento
         // automático. Si Access la diera ya casi caducada, no se rearma (sin bucles).
         if (d.exp - ahora() > UMBRAL_RENOVAR_VOLVER_S) intentoAutoHecho = false
@@ -281,10 +289,33 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         }
         arrancaServicio()
         pidePermisoAvisosUnaVez()
+        Avisos.registraToken(this, forzar = false)
         if (SincroPasos.conectados(this)) {
             SincroPasos.programa(this)
             SincroPasos.ahora(this) // con la app delante Health Connect siempre deja leer
         }
+    }
+
+    // ───────────────────────── Secciones de la web (esmAbre) ─────────────────────────
+
+    private fun apuntaSeccion(i: Intent?) {
+        val s = i?.getStringExtra(Avisos.EXTRA_ABRIR) ?: return
+        if (s in ReglasAvisos.SECCIONES) seccionPendiente = s
+        i.removeExtra(Avisos.EXTRA_ABRIR)
+    }
+
+    /** Abre la sección pendiente en la web en cuanto el juego está cargado. */
+    private fun abreSeccionPendiente() {
+        val s = seccionPendiente ?: return
+        if (!paginaVisible) return
+        seccionPendiente = null
+        abreSeccion(s)
+    }
+
+    /** `window.esmAbre(seccion)` (espera a que la web lo tenga listo). */
+    fun abreSeccion(seccion: String) {
+        val js = ReglasAvisos.jsAbre(seccion) ?: return
+        webView?.evaluateJavascript(js, null)
     }
 
     // ───────────────────────── Pasos (Health Connect) ─────────────────────────
@@ -517,6 +548,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("WebView: $webViewTxt")
             appendLine("Aislamiento: $estadoAislamiento")
+            appendLine("Avisos: ${Avisos.estado(this@MainActivity)}")
             appendLine("Pasos: ${if (SincroPasos.conectados(this@MainActivity)) "conectados" else "sin conectar"} · última: ${SincroPasos.ultima(this@MainActivity)}")
             appendLine("User agent: ${webView?.settings?.userAgentString}")
             appendLine("URL: ${webView?.url}")
@@ -626,6 +658,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
             paginaVisible = Config.esUrlDelJuego(url)
+            abreSeccionPendiente()
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

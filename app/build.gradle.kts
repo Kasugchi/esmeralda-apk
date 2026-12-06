@@ -12,6 +12,14 @@ val numeroVersion: Int = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toIntOrNull
 // Firma de la versión release: solo si el workflow ha dejado el keystore y las
 // contraseñas en variables de entorno (vienen de los secretos del repo).
 val rutaKeystore: String? = System.getenv("ESM_KEYSTORE")?.takeIf { it.isNotBlank() }
+
+// Firebase (avisos): solo si el workflow ha escrito app/google-services.json desde el secreto
+// GOOGLE_SERVICES_JSON. Sin él, la librería va dentro pero no se inicia y la app funciona igual.
+val hayFirebase: Boolean = file("google-services.json").exists()
+if (hayFirebase) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 val hayFirma: Boolean = rutaKeystore?.let { file(it).exists() } == true
 
 android {
@@ -25,6 +33,7 @@ android {
         targetSdk = 35
         versionCode = numeroVersion
         versionName = "1.0.$numeroVersion"
+        buildConfigField("boolean", "HAY_FIREBASE", hayFirebase.toString())
     }
 
     signingConfigs {
@@ -73,6 +82,8 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.okhttp)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
 }

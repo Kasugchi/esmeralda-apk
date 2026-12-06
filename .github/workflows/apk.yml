@@ -40,6 +40,18 @@ jobs:
       - name: Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Firebase (avisos): solo si existe el secreto; sin él la APK se compila sin Firebase.
+      - name: Firebase (si hay secreto)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Firebase activado."
+          else
+            echo "::notice::Sin GOOGLE_SERVICES_JSON: se compila sin Firebase (sin avisos)."
+          fi
+
       - name: Preparar la firma
         id: firma
         env:
