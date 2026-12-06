@@ -7,6 +7,7 @@ object Config {
     const val URL_JUEGO = "https://poke.crove.cc/"
     const val URL_LOGIN = "https://poke.crove.cc/apk/login"
     const val DOMINIO = "poke.crove.cc"
+    const val URL_ADMIN = "https://poke.crove.cc/admin/"
     const val URL_RELEASES = "https://github.com/Kasugchi/esmeralda-apk/releases/latest"
 
     /** Aplicación de Access «Esmeralda» (públicos: están en wrangler.jsonc de esmeralda-web). */
@@ -42,5 +43,16 @@ object Config {
         } ?: return false
         val h = host.lowercase()
         return h == "cloudflareaccess.com" || h.endsWith(".cloudflareaccess.com")
+    }
+
+    /** true si es el panel de admin (`/admin` o `/admin/…` del juego): se abre en su propia pantalla. */
+    fun esUrlAdmin(url: String?): Boolean {
+        if (!esUrlDelJuego(url)) return false
+        val ruta = try {
+            URI(url).path
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        return ruta == "/admin" || ruta.startsWith("/admin/")
     }
 }

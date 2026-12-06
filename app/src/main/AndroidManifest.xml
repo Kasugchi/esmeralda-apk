@@ -50,6 +50,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Panel de admin en su propia pantalla (misma cookie que el juego) -->
+        <activity
+            android:name=".AdminActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:exported="false"
+            android:label="@string/barra_admin"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Qué datos de salud se leen y para qué: Health Connect la exige y la abre él. -->
         <activity
             android:name=".PrivacidadActivity"

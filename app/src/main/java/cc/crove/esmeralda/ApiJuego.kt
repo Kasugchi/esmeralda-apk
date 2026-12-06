@@ -18,23 +18,34 @@ class ApiJuego(private val cliente: OkHttpClient = compartido) {
 
     fun enviaPasos(jwt: String, json: String): Resultado = envia("POST", "api/app/pasos", jwt, json)
 
-    fun envia(metodo: String, ruta: String, jwt: String, json: String?): Resultado {
+    fun envia(metodo: String, ruta: String, jwt: String, json: String?): Resultado =
+        llama(metodo, ruta, jwt, json).first
+
+    /** GET que devuelve también el cuerpo (si la respuesta es OK). */
+    fun obtiene(ruta: String, jwt: String): Pair<Resultado, String?> = llama("GET", ruta, jwt, null)
+
+    private fun llama(metodo: String, ruta: String, jwt: String, json: String?): Pair<Resultado, String?> {
         val cuerpo = json?.toRequestBody(TIPO_JSON)
-        val peticion = Request.Builder()
+        val b = Request.Builder()
             .url(Config.URL_JUEGO + ruta)
             .header("Cookie", "CF_Authorization=$jwt")
             .header("Accept", "application/json")
             .method(metodo, cuerpo)
-            .build()
+        // La API de admin rechaza escrituras sin un Origin del propio dominio (contra CSRF).
+        if (metodo != "GET" && metodo != "HEAD") b.header("Origin", ORIGEN)
         return try {
-            cliente.newCall(peticion).execute().use { r -> clasifica(r.code) }
+            cliente.newCall(b.build()).execute().use { r ->
+                val res = clasifica(r.code)
+                res to (if (res == Resultado.OK) r.body?.string() else null)
+            }
         } catch (e: IOException) {
-            Resultado.RED
+            Resultado.RED to null
         }
     }
 
     companion object {
         private val TIPO_JSON = "application/json; charset=utf-8".toMediaType()
+        private const val ORIGEN = "https://poke.crove.cc"
 
         val compartido: OkHttpClient by lazy {
             OkHttpClient.Builder()

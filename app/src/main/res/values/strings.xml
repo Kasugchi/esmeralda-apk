@@ -58,4 +58,32 @@
     <string name="canal_incursiones">Incursiones</string>
     <string name="canal_chat">Chat</string>
     <string name="canal_admin">Admin</string>
+
+    <!-- Barra inferior y opciones -->
+    <string name="barra_chat">Chat</string>
+    <string name="barra_mapa">Mapa</string>
+    <string name="barra_equipo">Equipo</string>
+    <string name="barra_opciones">Opciones</string>
+    <string name="barra_admin">Admin</string>
+    <string name="op_juego">⚙️ Opciones del juego</string>
+    <string name="op_pantalla_simple">Pantalla: simple (tocar para doble)</string>
+    <string name="op_pantalla_doble">Pantalla: doble (tocar para simple)</string>
+    <string name="op_vibracion_si">Vibración: sí</string>
+    <string name="op_vibracion_no">Vibración: no</string>
+    <string name="op_acciones_si">Acciones de admin en notificación: sí</string>
+    <string name="op_acciones_no">Acciones de admin en notificación: no</string>
+
+    <!-- Admin -->
+    <string name="canal_acciones_admin">Acciones de admin</string>
+    <string name="acciones_admin_titulo">Acciones de admin</string>
+    <string name="acciones_admin_texto">Atajos del panel de Esmeralda</string>
+    <string name="acciones_forzar_incursion">Forzar incursión</string>
+    <string name="acciones_abrir_panel">Abrir panel</string>
+    <string name="forzar_confirma">¿Forzar una incursión de ★%1$d para TODOS el resto de hoy?</string>
+    <string name="forzar_si">Forzar</string>
+    <string name="forzar_no">Cancelar</string>
+    <string name="forzar_hecho">🌑 Incursión forzada para hoy</string>
+    <string name="forzar_error">No se ha podido forzar la incursión</string>
+    <string name="admin_solo">Solo para admins</string>
+    <string name="admin_sesion_caducada">La sesión ha caducado: vuelve a abrir el juego</string>
 </resources>

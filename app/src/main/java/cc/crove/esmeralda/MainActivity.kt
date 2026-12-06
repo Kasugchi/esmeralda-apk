@@ -9,6 +9,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -50,7 +51,9 @@ import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONTokener
 
 /**
@@ -63,6 +66,9 @@ import org.json.JSONTokener
 class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
     private lateinit var almacen: AlmacenSesion
+    private lateinit var ajustes: Ajustes
+    private lateinit var barra: LinearLayout
+    private lateinit var botonAdmin: TextView
     private lateinit var caja: FrameLayout
     private var webView: WebView? = null
     private lateinit var pantallaLogin: LinearLayout
@@ -121,12 +127,20 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         almacen = AlmacenSesion(this)
+        ajustes = Ajustes(this)
 
         caja = FrameLayout(this)
         caja.setBackgroundColor(ContextCompat.getColor(this, R.color.fondo))
         val vista = creaWebView()
         webView = vista
-        caja.addView(vista, llenar())
+        // Juego arriba y barra de menú nativa abajo; la pantalla de login, por encima de todo.
+        val columna = LinearLayout(this)
+        columna.orientation = LinearLayout.VERTICAL
+        columna.addView(vista, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        barra = creaBarra()
+        columna.addView(barra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        ajustaBarra()
+        caja.addView(columna, llenar())
         pantallaLogin = creaPantallaLogin()
         caja.addView(pantallaLogin, llenar())
         setContentView(caja)
@@ -136,6 +150,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         ServicioJuego.alCerrar = alCerrar
         Avisos.creaCanales(this)
         apuntaSeccion(intent)
+        apuntaAccionAdmin(intent)
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -168,6 +183,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         setIntent(intent)
         apuntaSeccion(intent)
         abreSeccionPendiente()
+        apuntaAccionAdmin(intent)
         val enlace = intent.data
         // Sin login en curso, un esmeralda://login suelto no toca nada.
         if (esEnlaceLogin(enlace) && almacen.state() != null) procesaEnlaceLogin(enlace!!)
@@ -290,9 +306,156 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         arrancaServicio()
         pidePermisoAvisosUnaVez()
         Avisos.registraToken(this, forzar = false)
+        compruebaAdmin()
         if (SincroPasos.conectados(this)) {
             SincroPasos.programa(this)
             SincroPasos.ahora(this) // con la app delante Health Connect siempre deja leer
+        }
+    }
+
+    // ───────────────────────── Barra de menú inferior ─────────────────────────
+
+    private val botonesBarra = mutableListOf<Pair<TextView, Pair<String, String>>>()
+
+    private fun creaBarra(): LinearLayout {
+        val b = LinearLayout(this)
+        b.orientation = LinearLayout.HORIZONTAL
+        b.setBackgroundColor(ContextCompat.getColor(this, R.color.barra))
+        val fondoToque = TypedValue().also {
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true)
+        }.resourceId
+        fun boton(emoji: String, etiqueta: Int, accion: () -> Unit): TextView {
+            val t = TextView(this)
+            val nombre = getString(etiqueta)
+            t.gravity = Gravity.CENTER
+            t.setTextColor(ContextCompat.getColor(this, R.color.texto))
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            t.contentDescription = nombre
+            if (fondoToque != 0) t.setBackgroundResource(fondoToque)
+            t.setOnClickListener { accion() }
+            botonesBarra.add(t to (emoji to nombre))
+            b.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            return t
+        }
+        boton("💬", R.string.barra_chat) { abreSeccion("chat") }
+        boton("🗺️", R.string.barra_mapa) { abreSeccion("mapa") }
+        boton("🎒", R.string.barra_equipo) { abreSeccion("equipo") }
+        boton("☰", R.string.barra_opciones) { menuOpciones() }
+        botonAdmin = boton("🛡️", R.string.barra_admin) { abreAdmin() }
+        botonAdmin.visibility = if (ajustes.esAdmin) View.VISIBLE else View.GONE
+        return b
+    }
+
+    /** En horizontal la barra es más baja y solo con iconos (la altura es oro para el juego). */
+    private fun ajustaBarra() {
+        val horizontal = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        for ((t, datos) in botonesBarra) {
+            t.text = if (horizontal) datos.first else "${datos.first}\n${datos.second}"
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (horizontal) 18f else 12f)
+        }
+        barra.layoutParams?.let { lp ->
+            lp.height = dp(if (horizontal) 40 else 56)
+            barra.layoutParams = lp
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ajustaBarra()
+    }
+
+    /** Opciones: las del juego (web) y las de la app. */
+    private fun menuOpciones() {
+        val opciones = mutableListOf<Pair<String, () -> Unit>>()
+        fun op(texto: String, accion: () -> Unit) {
+            opciones.add(texto to accion)
+        }
+        op(getString(R.string.op_juego)) { abreSeccion("opciones") }
+        op(getString(if (ajustes.pantalla == "doble") R.string.op_pantalla_doble else R.string.op_pantalla_simple)) {
+            val nueva = ReglasWeb.otraPantalla(ajustes.pantalla)
+            ajustes.pantalla = nueva
+            val js = ReglasWeb.jsPantalla(nueva)
+            if (js != null) webView?.evaluateJavascript(js, null)
+        }
+        op(getString(if (ajustes.vibracion) R.string.op_vibracion_si else R.string.op_vibracion_no)) {
+            ajustes.vibracion = !ajustes.vibracion
+        }
+        op(getString(R.string.menu_pasos)) { conectaPasos() }
+        if (ajustes.esAdmin) {
+            op(getString(if (ajustes.accionesAdmin) R.string.op_acciones_si else R.string.op_acciones_no)) {
+                ajustes.accionesAdmin = !ajustes.accionesAdmin
+                if (ajustes.accionesAdmin) AccionesAdmin.muestra(this) else AccionesAdmin.quita(this)
+            }
+        }
+        op(getString(R.string.menu_actualizar)) { buscaActualizacion() }
+        op(getString(R.string.menu_diagnostico)) { muestraDiagnostico() }
+        op(getString(R.string.menu_cerrar)) { cierraConGuardado() }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(getString(R.string.menu_titulo, BuildConfig.VERSION_NAME))
+            .setItems(opciones.map { it.first }.toTypedArray()) { _, i -> opciones[i].second() }
+            .setNegativeButton(R.string.menu_seguir, null)
+            .show()
+    }
+
+    // ───────────────────────── Admin ─────────────────────────
+
+    private fun abreAdmin() {
+        startActivity(Intent(this, AdminActivity::class.java))
+    }
+
+    /** Pregunta a `/api/me` si es admin: enseña u oculta el botón y la notificación de acciones. */
+    private fun compruebaAdmin() {
+        val d = almacen.lee() ?: return
+        lifecycleScope.launch {
+            val (res, cuerpo) = withContext(Dispatchers.IO) { ApiJuego().obtiene("api/me", d.jwt) }
+            if (res != ApiJuego.Resultado.OK) return@launch
+            val admin = ReglasWeb.esAdmin(cuerpo)
+            ajustes.esAdmin = admin
+            botonAdmin.visibility = if (admin) View.VISIBLE else View.GONE
+            if (admin && ajustes.accionesAdmin) AccionesAdmin.muestra(this@MainActivity) else AccionesAdmin.quita(this@MainActivity)
+        }
+    }
+
+    private fun apuntaAccionAdmin(i: Intent?) {
+        if (i?.action != AccionesAdmin.ACCION_FORZAR_INCURSION) return
+        i.action = null
+        principal.post { preguntaForzarIncursion() }
+    }
+
+    /** «Forzar incursión»: elegir estrellas y confirmar; solo admins (el servidor lo vuelve a comprobar). */
+    private fun preguntaForzarIncursion() {
+        if (isFinishing || isDestroyed) return
+        if (!ajustes.esAdmin) {
+            Toast.makeText(this, R.string.admin_solo, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val estrellas = ReglasWeb.ESTRELLAS_INCURSION.toList()
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.acciones_forzar_incursion)
+            .setItems(estrellas.map { "★$it" }.toTypedArray()) { _, i ->
+                val n = estrellas[i]
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle(R.string.acciones_forzar_incursion)
+                    .setMessage(getString(R.string.forzar_confirma, n))
+                    .setPositiveButton(R.string.forzar_si) { _, _ -> forzarIncursion(n) }
+                    .setNegativeButton(R.string.forzar_no, null)
+                    .show()
+            }
+            .setNegativeButton(R.string.forzar_no, null)
+            .show()
+    }
+
+    private fun forzarIncursion(estrellas: Int) {
+        val d = almacen.lee() ?: return
+        val json = ReglasWeb.jsonForzarIncursion(estrellas) ?: return
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) { ApiJuego().envia("POST", "api/admin/incursion", d.jwt, json) }
+            val msg = when (res) {
+                ApiJuego.Resultado.OK -> R.string.forzar_hecho
+                ApiJuego.Resultado.SESION -> R.string.admin_sesion_caducada
+                else -> R.string.forzar_error
+            }
+            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -638,6 +801,10 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
             val url = request.url.toString()
+            if (Config.esUrlAdmin(url)) {
+                abreAdmin() // el panel va en su propia pantalla: el juego sigue cargado
+                return true
+            }
             if (Config.esUrlDelJuego(url)) return false
             if (Config.esLoginDeAccess(url)) {
                 paginaVisible = false
@@ -658,6 +825,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
             paginaVisible = Config.esUrlDelJuego(url)
+            if (paginaVisible) view.evaluateJavascript(ReglasWeb.jsModoApp(ajustes.pantalla), null)
             abreSeccionPendiente()
         }
 
@@ -694,6 +862,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     }
 
     override fun vibra(ms: Long) {
+        if (!ajustes.vibracion) return
         val v = vibrador ?: return
         if (!v.hasVibrator()) return
         v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -774,6 +943,10 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
             )
             v.setPadding(hueco.left, hueco.top, hueco.right, hueco.bottom)
+            // Con el teclado fuera (chat), la barra se esconde para dejar sitio.
+            if (::barra.isInitialized) {
+                barra.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
+            }
             insets
         }
     }
