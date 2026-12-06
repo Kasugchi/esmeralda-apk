@@ -10,7 +10,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.content.ContextCompat
 
 /**
@@ -18,6 +20,10 @@ import androidx.core.content.ContextCompat
  * en segundo plano. Notificación fija «Esmeralda en marcha» con botón «Cerrar».
  */
 class ServicioJuego : Service() {
+
+    private val principal = Handler(Looper.getMainLooper())
+    // Si entretanto se ha vuelto a abrir la app (hay alCerrar y no se está guardando), sigue.
+    private val paraYa = Runnable { if (alCerrar == null || guardandoAlCerrar) stopSelf() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -67,10 +73,23 @@ class ServicioJuego : Service() {
         }
     }
 
-    // Si se quita la app de recientes, el servicio se va con ella.
+    /**
+     * Quitada de recientes. Si había juego abierto, la Activity sube la partida antes de irse
+     * (hasta 10 s) y luego para el servicio; esto puede llegar antes o después de su onDestroy,
+     * así que aquí solo se deja una red de seguridad: parar a los [ESPERA_MAX_MS] como mucho.
+     */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        stopSelf()
+        if (alCerrar != null || guardandoAlCerrar) {
+            principal.postDelayed(paraYa, ESPERA_MAX_MS)
+        } else {
+            stopSelf()
+        }
         super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        principal.removeCallbacks(paraYa)
+        super.onDestroy()
     }
 
     companion object {
@@ -79,9 +98,14 @@ class ServicioJuego : Service() {
         const val CANAL_AVISOS = "avisos"
         private const val ID_EN_MARCHA = 1
         private const val ID_AVISO_SUBIDA = 2
+        private const val ESPERA_MAX_MS = 15_000L
 
         /** Lo pone MainActivity mientras existe: qué hacer al pulsar «Cerrar». */
         var alCerrar: (() -> Unit)? = null
+
+        /** La Activity ya no está, pero su WebView sigue subiendo la partida antes de cerrar. */
+        @Volatile
+        var guardandoAlCerrar = false
 
         fun arranca(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, ServicioJuego::class.java))
@@ -109,14 +133,29 @@ class ServicioJuego : Service() {
             )
         }
 
+        private fun puedeNotificar(ctx: Context): Boolean =
+            Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+
+        /** Cambia la notificación fija a «Guardando la partida…» (sin botones) mientras se cierra. */
+        fun muestraGuardando(ctx: Context) {
+            if (!puedeNotificar(ctx)) return
+            creaCanales(ctx)
+            val n = Notification.Builder(ctx, CANAL_JUEGO)
+                .setSmallIcon(R.drawable.ic_notificacion)
+                .setContentTitle(ctx.getString(R.string.notif_guardando))
+                .setContentText(ctx.getString(R.string.notif_guardando_texto))
+                .setOngoing(true)
+                .setShowWhen(false)
+                .setProgress(0, 0, true)
+                .build()
+            ctx.getSystemService(NotificationManager::class.java)?.notify(ID_EN_MARCHA, n)
+        }
+
         /** «Puede que la última partida no se subiera» (si hay permiso de notificaciones). */
         fun avisaSubidaDudosa(ctx: Context) {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
+            if (!puedeNotificar(ctx)) return
             creaCanales(ctx)
             val abrir = PendingIntent.getActivity(
                 ctx,

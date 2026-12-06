@@ -6,8 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Por defecto solo lectura; el job de Release pide escritura para él solo.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -18,8 +19,12 @@ jobs:
     name: Compilar, probar y publicar
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     env:
       VERSION: 1.0.${{ github.run_number }}
+    outputs:
+      firmada: ${{ steps.firma.outputs.hay }}
 
     steps:
       - name: Descargar el código
@@ -84,20 +89,42 @@ jobs:
           if-no-files-found: ignore
 
       - name: Subir la APK como artifact
-        if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: esmeralda-${{ env.VERSION }}
           path: salida/*.apk
           if-no-files-found: error
+          overwrite: true
 
-      - name: Publicar la Release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.firma.outputs.hay == 'true'
+  release:
+    name: Publicar la Release
+    needs: apk
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.apk.outputs.firmada == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+    steps:
+      - name: Bajar la APK del job anterior
+        uses: actions/download-artifact@v4
+        with:
+          name: esmeralda-${{ env.VERSION }}
+          path: salida
+
+      - name: Crear la Release (o actualizar su APK si se vuelve a ejecutar)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "v$VERSION" "salida/esmeralda-$VERSION.apk" \
-            --target "$GITHUB_SHA" \
-            --title "Esmeralda $VERSION" \
-            --notes "APK de Esmeralda $VERSION (commit ${GITHUB_SHA::7}). Descárgala desde el móvil e instálala encima de la anterior."
+          APK="salida/esmeralda-$VERSION.apk"
+          test -f "$APK"
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" "$APK" --clobber
+          else
+            gh release create "v$VERSION" "$APK" \
+              --target "$GITHUB_SHA" \
+              --title "Esmeralda $VERSION" \
+              --notes "APK de Esmeralda $VERSION (commit ${GITHUB_SHA::7}). Descárgala desde el móvil e instálala encima de la anterior."
+          fi

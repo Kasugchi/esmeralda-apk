@@ -31,5 +31,7 @@
     <string name="notif_cerrar">Cerrar</string>
     <string name="notif_subida_dudosa">Puede que la última partida no se subiera</string>
     <string name="notif_subida_dudosa_texto">Abre Esmeralda para comprobarlo: la partida local sigue en el móvil.</string>
+    <string name="notif_guardando">Guardando la partida…</string>
+    <string name="notif_guardando_texto">Esmeralda se cerrará en cuanto la partida esté en la nube.</string>
     <string name="cerrando_subiendo">Subiendo la partida antes de cerrar…</string>
 </resources>

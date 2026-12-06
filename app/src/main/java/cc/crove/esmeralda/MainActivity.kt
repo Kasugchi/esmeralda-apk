@@ -71,12 +71,16 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     private var paginaVisible = false
     private var estadoWeb: Bundle? = null
 
+    /** El juego se ha mostrado (no la pantalla de login) en esta Activity. */
+    private var juegoMostrado = false
+
     private var esperandoCierre = false
+    private var cerradoDeVerdad = false
     private val alCerrar: () -> Unit = { cierraConGuardado() }
     private val cierreAgotado = Runnable {
         if (esperandoCierre) {
             esperandoCierre = false
-            ServicioJuego.avisaSubidaDudosa(this)
+            ServicioJuego.avisaSubidaDudosa(applicationContext)
             terminaDeVerdad()
         }
     }
@@ -115,10 +119,10 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             estadoWeb = savedInstanceState.getBundle(K_WEB)
         }
 
-        // Enlace de login al arrancar. Tras una recreación solo si sigue habiendo un login en
-        // curso (el state es de un solo uso: un enlace ya usado no se vuelve a procesar).
+        // Enlace de login al arrancar: solo si hay un login en curso (state guardado; es de un
+        // solo uso, así que un enlace ya usado o uno suelto de otra app se ignora en silencio).
         val enlace = intent?.data
-        if (esEnlaceLogin(enlace) && (savedInstanceState == null || almacen.state() != null)) {
+        if (esEnlaceLogin(enlace) && almacen.state() != null) {
             procesaEnlaceLogin(enlace!!)
         } else if (!esperandoLogin) {
             arranca()
@@ -131,7 +135,8 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         super.onNewIntent(intent)
         setIntent(intent)
         val enlace = intent.data
-        if (esEnlaceLogin(enlace)) procesaEnlaceLogin(enlace!!)
+        // Sin login en curso, un esmeralda://login suelto no toca nada.
+        if (esEnlaceLogin(enlace) && almacen.state() != null) procesaEnlaceLogin(enlace!!)
     }
 
     // ───────────────────────── Sesión ─────────────────────────
@@ -195,6 +200,9 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             return
         }
         almacen.guarda(d)
+        // Sesión nueva y larga: si dentro de semanas vuelve a caducar, habrá otro intento
+        // automático. Si Access la diera ya casi caducada, no se rearma (sin bucles).
+        if (d.exp - ahora() > UMBRAL_RENOVAR_VOLVER_S) intentoAutoHecho = false
         cargaJuego(d)
     }
 
@@ -238,6 +246,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     private fun muestraJuego() {
         val w = webView ?: return
         pantallaLogin.visibility = View.GONE
+        juegoMostrado = true
         if (!paginaVisible) {
             val guardado = estadoWeb
             estadoWeb = null
@@ -247,7 +256,27 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         pidePermisoAvisosUnaVez()
     }
 
-    private fun juegoEnPantalla(): Boolean = webView != null && pantallaLogin.visibility != View.VISIBLE
+    private fun juegoEnPantalla(): Boolean =
+        juegoMostrado && webView != null && pantallaLogin.visibility != View.VISIBLE
+
+    /**
+     * Al volver a la app con el proceso vivo (el servicio puede tenerlo días): si la sesión ya no
+     * vale o caduca en menos de 1 h, se renueva por Chrome con la misma regla que al abrir
+     * (un intento automático; luego la pantalla con botón). El juego no se recarga.
+     */
+    private fun revisaSesionAlVolver() {
+        if (!juegoEnPantalla() || esperandoLogin || esperandoCierre) return
+        val d = almacen.lee()
+        val t = ahora()
+        val vale = d != null && Sesion.valida(d, t)
+        if (vale && d!!.exp - t >= UMBRAL_RENOVAR_VOLVER_S) return
+        if (!intentoAutoHecho) {
+            intentoAutoHecho = true
+            abreLogin()
+        } else if (!vale) {
+            muestraLogin(getString(R.string.login_caducada), puedeJugar = false)
+        }
+    }
 
     /** Android solo deja arrancarlo con la app delante: si aún no lo está, se reintenta en onResume. */
     private fun arrancaServicio() {
@@ -379,6 +408,8 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         val w = WebView(this)
         w.setBackgroundColor(ContextCompat.getColor(this, R.color.fondo))
         w.settings.apply {
+            allowFileAccess = false // nada de file:// ni content:// en el WebView
+            allowContentAccess = false
             javaScriptEnabled = true
             domStorageEnabled = true // localStorage / sessionStorage (IndexedDB va con JS)
             @Suppress("DEPRECATION")
@@ -467,7 +498,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         if (!esperandoCierre) return
         esperandoCierre = false
         principal.removeCallbacks(cierreAgotado)
-        if (resultado == "error") ServicioJuego.avisaSubidaDudosa(this)
+        if (resultado == "error") ServicioJuego.avisaSubidaDudosa(applicationContext)
         terminaDeVerdad()
     }
 
@@ -492,8 +523,26 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     }
 
     private fun terminaDeVerdad() {
-        ServicioJuego.para(this)
-        finishAndRemoveTask()
+        cerradoDeVerdad = true
+        principal.removeCallbacks(cierreAgotado)
+        ServicioJuego.guardandoAlCerrar = false
+        if (isDestroyed) {
+            // Cierre en segundo plano tras quitar la app de recientes. Si entretanto se ha vuelto
+            // a abrir (otra Activity puso alCerrar), el servicio es ya suyo: no se para.
+            destruyeWebView()
+            if (ServicioJuego.alCerrar == null) ServicioJuego.para(applicationContext)
+        } else {
+            ServicioJuego.para(applicationContext)
+            finishAndRemoveTask()
+        }
+    }
+
+    private fun destruyeWebView() {
+        webView?.let { w ->
+            (w.parent as? ViewGroup)?.removeView(w)
+            w.destroy()
+        }
+        webView = null
     }
 
     // ───────────────────────── Ciclo de vida ─────────────────────────
@@ -534,6 +583,8 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             esperandoLogin = false
             salioAlLogin = false
             muestraLogin(getString(R.string.login_no_completado), puedeJugar = sesionValida())
+        } else {
+            revisaSesionAlVolver()
         }
     }
 
@@ -565,20 +616,33 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     }
 
     override fun onDestroy() {
-        principal.removeCallbacks(cierreAgotado)
         if (ServicioJuego.alCerrar === alCerrar) ServicioJuego.alCerrar = null
-        if (isFinishing) ServicioJuego.para(this)
-        webView?.let { w ->
+        val w = webView
+        if (isFinishing && !cerradoDeVerdad && w != null && (esperandoCierre || paginaVisible)) {
+            // Quitada de recientes (o cerrada a medio «Cerrar»): el WebView sigue vivo fuera de la
+            // pantalla hasta que la web confirme la subida o pasen 10 s; mientras, el servicio
+            // mantiene el proceso con la notificación «Guardando…». Luego terminaDeVerdad().
             (w.parent as? ViewGroup)?.removeView(w)
-            w.destroy()
+            ServicioJuego.guardandoAlCerrar = true
+            ServicioJuego.muestraGuardando(applicationContext)
+            if (!esperandoCierre) {
+                esperandoCierre = true
+                w.evaluateJavascript(PuenteJs.JS_SUBE_PARA_CERRAR, null)
+                principal.postDelayed(cierreAgotado, ESPERA_CIERRE_MS)
+            }
+            super.onDestroy()
+            return
         }
-        webView = null
+        principal.removeCallbacks(cierreAgotado)
+        if (isFinishing) ServicioJuego.para(applicationContext)
+        destruyeWebView()
         super.onDestroy()
     }
 
     private companion object {
         const val COOKIE = "CF_Authorization"
         const val ESPERA_CIERRE_MS = 10_000L
+        const val UMBRAL_RENOVAR_VOLVER_S = 3_600L
         const val PREFS_APP = "app"
         const val K_PERMISO_PEDIDO = "permiso_avisos_pedido"
         const val K_INTENTO_AUTO = "intento_auto"
