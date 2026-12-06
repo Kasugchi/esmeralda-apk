@@ -8,12 +8,19 @@ object ReglasWeb {
     fun otraPantalla(modo: String): String = if (modo == "doble") "simple" else "doble"
 
     /** Espera (hasta 10 s) a que la web tenga `esmModoApp`, lo llama y pone la pantalla guardada. */
-    fun jsModoApp(pantalla: String): String {
+    fun jsModoApp(pantalla: String, vibracion: Boolean): String {
         val p = if (pantalla in PANTALLAS) pantalla else "simple"
         return "(function f(n){if(window.esmModoApp){window.esmModoApp();" +
-            "if(window.esmPantalla)window.esmPantalla('$p')}" +
+            "if(window.esmPantalla)window.esmPantalla('$p');" +
+            "if(window.esmVibracion)window.esmVibracion($vibracion)}" +
             "else if(n<40){setTimeout(function(){f(n+1)},250)}})(0)"
     }
+
+    /** El interruptor de vibración de la app manda: se lo dice a la web. */
+    fun jsVibracion(si: Boolean): String = "window.esmVibracion&&window.esmVibracion($si)"
+
+    /** Atrás: la web cierra lo que tenga abierto (sección, chat, menú) y devuelve true si cerró algo. */
+    const val JS_ATRAS = "(function(){try{return !!(window.esmAtras&&window.esmAtras())}catch(e){return false}})()"
 
     fun jsPantalla(modo: String): String? {
         if (modo !in PANTALLAS) return null

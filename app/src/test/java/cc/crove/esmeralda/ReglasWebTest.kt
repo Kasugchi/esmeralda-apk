@@ -10,11 +10,14 @@ class ReglasWebTest {
 
     @Test
     fun modoAppConPantalla() {
-        val js = ReglasWeb.jsModoApp("doble")
+        val js = ReglasWeb.jsModoApp("doble", vibracion = false)
         assertTrue(js.contains("window.esmModoApp()"))
         assertTrue(js.contains("window.esmPantalla('doble')"))
+        assertTrue(js.contains("window.esmVibracion(false)"))
+        assertTrue(ReglasWeb.jsModoApp("simple", vibracion = true).contains("window.esmVibracion(true)"))
         // modo desconocido → simple
-        assertTrue(ReglasWeb.jsModoApp("x');alert(1);('").contains("window.esmPantalla('simple')"))
+        assertTrue(ReglasWeb.jsModoApp("x');alert(1);('", true).contains("window.esmPantalla('simple')"))
+        assertEquals("window.esmVibracion&&window.esmVibracion(true)", ReglasWeb.jsVibracion(true))
     }
 
     @Test
@@ -35,6 +38,16 @@ class ReglasWebTest {
         assertFalse(Config.esUrlAdmin("https://poke.crove.cc/"))
         assertFalse(Config.esUrlAdmin("https://otro.com/admin/"))
         assertFalse(Config.esUrlAdmin(null))
+    }
+
+    @Test
+    fun portadaDelJuego() {
+        assertTrue(Config.esPortadaJuego("https://poke.crove.cc/"))
+        assertTrue(Config.esPortadaJuego("https://poke.crove.cc"))
+        assertTrue(Config.esPortadaJuego("https://poke.crove.cc/index.html?emu=viejo"))
+        assertFalse(Config.esPortadaJuego("https://poke.crove.cc/letsgo/"))
+        assertFalse(Config.esPortadaJuego("https://poke.crove.cc/api/admin/horas"))
+        assertFalse(Config.esPortadaJuego("https://otro.com/"))
     }
 
     @Test

@@ -68,6 +68,7 @@
     <string name="op_juego">⚙️ Opciones del juego</string>
     <string name="op_pantalla_simple">Pantalla: simple (tocar para doble)</string>
     <string name="op_pantalla_doble">Pantalla: doble (tocar para simple)</string>
+    <string name="op_ver_pasos">🚶 Ver mis pasos</string>
     <string name="op_vibracion_si">Vibración: sí</string>
     <string name="op_vibracion_no">Vibración: no</string>
     <string name="op_acciones_si">Acciones de admin en notificación: sí</string>

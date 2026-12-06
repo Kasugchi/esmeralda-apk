@@ -17,6 +17,15 @@ class PuenteTest {
     }
 
     @Test
+    fun pantallaSoloSimpleODoble() {
+        assertTrue(PuenteJs.pantallaValida("simple"))
+        assertTrue(PuenteJs.pantallaValida("doble"))
+        assertFalse(PuenteJs.pantallaValida("triple"))
+        assertFalse(PuenteJs.pantallaValida(""))
+        assertFalse(PuenteJs.pantallaValida(null))
+    }
+
+    @Test
     fun resultadosDelGuardado() {
         assertTrue(PuenteJs.resultadoValido("ok"))
         assertTrue(PuenteJs.resultadoValido("nada"))

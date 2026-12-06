@@ -45,6 +45,17 @@ object Config {
         return h == "cloudflareaccess.com" || h.endsWith(".cloudflareaccess.com")
     }
 
+    /** true si es la portada del juego (`/` o `/index.html`): desde el panel, «volver al juego». */
+    fun esPortadaJuego(url: String?): Boolean {
+        if (!esUrlDelJuego(url)) return false
+        val ruta = try {
+            URI(url).path
+        } catch (e: Exception) {
+            null
+        }
+        return ruta.isNullOrEmpty() || ruta == "/" || ruta == "/index.html"
+    }
+
     /** true si es el panel de admin (`/admin` o `/admin/…` del juego): se abre en su propia pantalla. */
     fun esUrlAdmin(url: String?): Boolean {
         if (!esUrlDelJuego(url)) return false

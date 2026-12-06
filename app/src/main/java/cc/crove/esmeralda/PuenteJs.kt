@@ -18,6 +18,13 @@ class PuenteJs(private val app: Anfitrion) {
         fun guardadoListo(resultado: String)
         fun subidaParaCerrar(resultado: String)
         fun buscaActualizacion()
+        fun abreAdmin()
+
+        /** Modo de pantalla guardado ('simple'|'doble'). Se llama desde el hilo del WebView. */
+        fun pantalla(): String
+
+        /** Guarda el modo elegido desde el menú de la web (sin volver a llamar a esmPantalla). */
+        fun ponPantalla(modo: String)
     }
 
     private val principal = Handler(Looper.getMainLooper())
@@ -51,12 +58,30 @@ class PuenteJs(private val app: Anfitrion) {
         principal.post { app.buscaActualizacion() }
     }
 
+    /** Abre el panel de admin en su propia pantalla (el servidor decide si eres admin). */
+    @JavascriptInterface
+    fun abreAdmin() {
+        principal.post { app.abreAdmin() }
+    }
+
+    @JavascriptInterface
+    fun pantalla(): String = app.pantalla()
+
+    @JavascriptInterface
+    fun ponPantalla(modo: String?) {
+        if (!pantallaValida(modo)) return
+        val m = modo!!
+        principal.post { app.ponPantalla(m) }
+    }
+
     companion object {
         const val NOMBRE = "EsmApp"
         const val VIBRA_MAX_MS = 500
 
         /** Duración de vibración segura: entre 0 y [VIBRA_MAX_MS] ms. */
         fun normalizaVibra(ms: Int): Int = ms.coerceIn(0, VIBRA_MAX_MS)
+
+        fun pantallaValida(modo: String?): Boolean = modo == "simple" || modo == "doble"
 
         fun resultadoValido(resultado: String?): Boolean =
             resultado == "ok" || resultado == "nada" || resultado == "error"

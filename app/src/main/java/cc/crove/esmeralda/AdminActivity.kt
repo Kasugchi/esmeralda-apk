@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -48,14 +49,26 @@ class AdminActivity : ComponentActivity() {
                     finish()
                     return true
                 }
-                if (Config.esUrlDelJuego(url)) {
+                if (Config.esPortadaJuego(url)) {
                     finish() // enlace «volver al juego» del panel
                     return true
                 }
+                if (Config.esUrlDelJuego(url)) return false // /letsgo/, /api/… del panel: aquí mismo
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, request.url).addCategory(Intent.CATEGORY_BROWSABLE))
                 } catch (e: ActivityNotFoundException) {
                     Toast.makeText(this@AdminActivity, R.string.sin_app_para_enlace, Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+
+            // El proceso de la web ha muerto: se cierra el panel en vez de tumbar la app.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (view === webView) {
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                    webView = null
+                    finish()
                 }
                 return true
             }

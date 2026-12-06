@@ -379,7 +379,9 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         }
         op(getString(if (ajustes.vibracion) R.string.op_vibracion_si else R.string.op_vibracion_no)) {
             ajustes.vibracion = !ajustes.vibracion
+            webView?.evaluateJavascript(ReglasWeb.jsVibracion(ajustes.vibracion), null)
         }
+        op(getString(R.string.op_ver_pasos)) { abreSeccion("pasos") }
         op(getString(R.string.menu_pasos)) { conectaPasos() }
         if (ajustes.esAdmin) {
             op(getString(if (ajustes.accionesAdmin) R.string.op_acciones_si else R.string.op_acciones_no)) {
@@ -399,8 +401,15 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
     // ───────────────────────── Admin ─────────────────────────
 
-    private fun abreAdmin() {
+    override fun abreAdmin() {
+        if (isFinishing || isDestroyed) return
         startActivity(Intent(this, AdminActivity::class.java))
+    }
+
+    override fun pantalla(): String = ajustes.pantalla
+
+    override fun ponPantalla(modo: String) {
+        if (modo in ReglasWeb.PANTALLAS) ajustes.pantalla = modo
     }
 
     /** Pregunta a `/api/me` si es admin: enseña u oculta el botón y la notificación de acciones. */
@@ -652,6 +661,14 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         val w = webView
         if (pantallaLogin.visibility == View.VISIBLE) {
             moveTaskToBack(true)
+        } else if (w != null && paginaVisible) {
+            // Primero la web cierra lo que tenga abierto (sección, chat, menú); si no cerró nada, lo de siempre.
+            w.evaluateJavascript(ReglasWeb.JS_ATRAS) { r ->
+                if (r != "true") {
+                    val v = webView
+                    if (v != null && v.canGoBack()) v.goBack() else menu()
+                }
+            }
         } else if (w != null && w.canGoBack()) {
             w.goBack()
         } else {
@@ -825,7 +842,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
             paginaVisible = Config.esUrlDelJuego(url)
-            if (paginaVisible) view.evaluateJavascript(ReglasWeb.jsModoApp(ajustes.pantalla), null)
+            if (paginaVisible) view.evaluateJavascript(ReglasWeb.jsModoApp(ajustes.pantalla, ajustes.vibracion), null)
             abreSeccionPendiente()
         }
 
