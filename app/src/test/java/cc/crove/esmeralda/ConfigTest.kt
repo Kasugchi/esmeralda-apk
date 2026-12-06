@@ -37,4 +37,15 @@ class ConfigTest {
         assertFalse(Config.esUrlDelJuego(""))
         assertFalse(Config.esUrlDelJuego(null))
     }
+
+    @Test
+    fun loginDeAccess() {
+        assertTrue(Config.esLoginDeAccess("https://redmil7.cloudflareaccess.com/cdn-cgi/access/login/poke.crove.cc?x=1"))
+        assertTrue(Config.esLoginDeAccess("https://REDMIL7.CloudflareAccess.com/"))
+        assertFalse(Config.esLoginDeAccess("https://poke.crove.cc/"))
+        assertFalse(Config.esLoginDeAccess("https://cloudflareaccess.com.malo.net/"))
+        assertFalse(Config.esLoginDeAccess("https://malocloudflareaccess.com/"))
+        assertFalse(Config.esLoginDeAccess(null))
+        assertFalse(Config.esLoginDeAccess("::"))
+    }
 }

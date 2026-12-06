@@ -2,4 +2,34 @@
 <resources>
     <string name="app_name">Esmeralda</string>
     <string name="sin_app_para_enlace">No hay ninguna app para abrir este enlace</string>
+
+    <!-- Login -->
+    <string name="login_bienvenida">Inicia sesión con tu cuenta de Google en Chrome para jugar.</string>
+    <string name="login_boton">Iniciar sesión</string>
+    <string name="login_jugar_ya">Jugar ahora</string>
+    <string name="login_abriendo">Abriendo Chrome para iniciar sesión…</string>
+    <string name="login_caducada">Tu sesión ha caducado. Vuelve a iniciar sesión.</string>
+    <string name="login_caduca_pronto">Tu sesión caduca pronto. Inicia sesión para renovarla o juega ahora.</string>
+    <string name="login_no_completado">No se ha completado el inicio de sesión.</string>
+    <string name="login_enlace_malo">El inicio de sesión no es válido (no viene del login que abrió esta app o está incompleto). No se ha guardado nada. Vuelve a intentarlo.</string>
+    <string name="login_llega_caducada">La sesión recibida ya ha caducado. Vuelve a intentarlo.</string>
+    <string name="login_sin_navegador">No hay ningún navegador para iniciar sesión. Instala o activa Chrome.</string>
+    <string name="version_y_actualizar">Versión %1$s · Buscar actualización</string>
+
+    <!-- Menú (botón Atrás) -->
+    <string name="menu_titulo">Esmeralda %1$s</string>
+    <string name="menu_minimizar">Minimizar</string>
+    <string name="menu_actualizar">Buscar actualización</string>
+    <string name="menu_cerrar">Cerrar Esmeralda</string>
+    <string name="menu_seguir">Seguir jugando</string>
+
+    <!-- Servicio y avisos -->
+    <string name="canal_juego">Juego en marcha</string>
+    <string name="canal_avisos">Avisos</string>
+    <string name="notif_en_marcha">Esmeralda en marcha</string>
+    <string name="notif_en_marcha_texto">El juego sigue abierto. Pulsa para volver.</string>
+    <string name="notif_cerrar">Cerrar</string>
+    <string name="notif_subida_dudosa">Puede que la última partida no se subiera</string>
+    <string name="notif_subida_dudosa_texto">Abre Esmeralda para comprobarlo: la partida local sigue en el móvil.</string>
+    <string name="cerrando_subiendo">Subiendo la partida antes de cerrar…</string>
 </resources>

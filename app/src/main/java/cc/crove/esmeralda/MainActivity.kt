@@ -1,20 +1,41 @@
 package cc.crove.esmeralda
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -22,53 +43,337 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 /**
- * La app: una sola pantalla con el juego en un WebView a pantalla completa.
- * (El login por Chrome llega en la Tarea 4; el puente y el servicio, en la 5.)
+ * La app: el juego en un WebView a pantalla completa, con la sesión de Access que trae Chrome.
+ *
+ * Login: Custom Tab a /apk/login?state=… → el Worker vuelve por esmeralda://login#jwt=…&state=…
+ * → se comprueba (Sesion), se guarda cifrado (AlmacenSesion) y se pone como cookie CF_Authorization.
+ * Como mucho un intento automático de renovar por arranque; después, botón «Iniciar sesión».
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
+    private lateinit var almacen: AlmacenSesion
+    private lateinit var caja: FrameLayout
     private var webView: WebView? = null
+    private lateinit var pantallaLogin: LinearLayout
+    private lateinit var textoLogin: TextView
+    private lateinit var botonJugar: Button
+
+    private val principal = Handler(Looper.getMainLooper())
+
+    /** Ya se ha intentado renovar solo por Chrome en este arranque (evita el bucle). */
+    private var intentoAutoHecho = false
+
+    /** Hay un login abierto en Chrome; [salioAlLogin]: la app llegó a quedar tapada por él. */
+    private var esperandoLogin = false
+    private var salioAlLogin = false
+
+    /** El juego (una página de poke.crove.cc) está cargado y visible en el WebView. */
+    private var paginaVisible = false
+    private var estadoWeb: Bundle? = null
+
+    private var esperandoCierre = false
+    private val alCerrar: () -> Unit = { cierraConGuardado() }
+    private val cierreAgotado = Runnable {
+        if (esperandoCierre) {
+            esperandoCierre = false
+            ServicioJuego.avisaSubidaDudosa(this)
+            terminaDeVerdad()
+        }
+    }
+
+    private val pidePermisoAvisos =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* nada: es opcional */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        almacen = AlmacenSesion(this)
 
-        val caja = FrameLayout(this)
+        caja = FrameLayout(this)
         caja.setBackgroundColor(ContextCompat.getColor(this, R.color.fondo))
         val vista = creaWebView()
-        caja.addView(
-            vista,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ),
-        )
         webView = vista
+        caja.addView(vista, llenar())
+        pantallaLogin = creaPantallaLogin()
+        caja.addView(pantallaLogin, llenar())
         setContentView(caja)
 
         pantallaCompleta()
         respetaTecladoYMuesca(caja)
+        ServicioJuego.alCerrar = alCerrar
 
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    val w = webView
-                    if (w != null && w.canGoBack()) {
-                        w.goBack()
-                    } else {
-                        // Como el botón de inicio: la app sigue viva y el juego, donde estaba.
-                        moveTaskToBack(true)
-                    }
-                }
+                override fun handleOnBackPressed() = atras()
             },
         )
 
-        if (savedInstanceState == null || vista.restoreState(savedInstanceState) == null) {
-            vista.loadUrl(Config.URL_JUEGO)
+        if (savedInstanceState != null) {
+            intentoAutoHecho = savedInstanceState.getBoolean(K_INTENTO_AUTO)
+            esperandoLogin = savedInstanceState.getBoolean(K_ESPERANDO_LOGIN)
+            salioAlLogin = savedInstanceState.getBoolean(K_SALIO_AL_LOGIN)
+            estadoWeb = savedInstanceState.getBundle(K_WEB)
+        }
+
+        // Enlace de login al arrancar. Tras una recreación solo si sigue habiendo un login en
+        // curso (el state es de un solo uso: un enlace ya usado no se vuelve a procesar).
+        val enlace = intent?.data
+        if (esEnlaceLogin(enlace) && (savedInstanceState == null || almacen.state() != null)) {
+            procesaEnlaceLogin(enlace!!)
+        } else if (!esperandoLogin) {
+            arranca()
+        } else {
+            muestraLogin(getString(R.string.login_abriendo), puedeJugar = false)
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val enlace = intent.data
+        if (esEnlaceLogin(enlace)) procesaEnlaceLogin(enlace!!)
+    }
+
+    // ───────────────────────── Sesión ─────────────────────────
+
+    private fun ahora(): Long = System.currentTimeMillis() / 1000
+
+    /** Decide al abrir: jugar, renovar una vez por Chrome o pantalla de login. */
+    private fun arranca() {
+        val d = almacen.lee()
+        val t = ahora()
+        when {
+            d != null && Sesion.valida(d, t) && !Sesion.caducaPronto(d, t) -> cargaJuego(d)
+            d != null && !intentoAutoHecho -> {
+                intentoAutoHecho = true
+                abreLogin()
+            }
+            d != null && Sesion.valida(d, t) ->
+                muestraLogin(getString(R.string.login_caduca_pronto), puedeJugar = true)
+            d != null -> muestraLogin(getString(R.string.login_caducada), puedeJugar = false)
+            else -> muestraLogin(getString(R.string.login_bienvenida), puedeJugar = false)
+        }
+    }
+
+    /** Abre /apk/login en una Custom Tab con un `state` nuevo (el único que se aceptará de vuelta). */
+    private fun abreLogin() {
+        val state = Sesion.nuevoState()
+        almacen.guardaState(state)
+        esperandoLogin = true
+        salioAlLogin = false
+        muestraLogin(getString(R.string.login_abriendo), puedeJugar = false)
+        try {
+            CustomTabsIntent.Builder()
+                .setShowTitle(true)
+                .build()
+                .launchUrl(this, Uri.parse(Sesion.urlLogin(state)))
+        } catch (e: ActivityNotFoundException) {
+            esperandoLogin = false
+            almacen.borraState()
+            muestraLogin(getString(R.string.login_sin_navegador), puedeJugar = sesionValida())
+        }
+    }
+
+    private fun esEnlaceLogin(uri: Uri?): Boolean =
+        uri != null && uri.scheme == "esmeralda" && uri.host == "login"
+
+    private fun procesaEnlaceLogin(uri: Uri) {
+        val esperado = almacen.state()
+        almacen.borraState() // un solo uso, valga o no
+        esperandoLogin = false
+        salioAlLogin = false
+        // Que una recreación de la Activity no vuelva a procesar el mismo enlace.
+        setIntent(Intent(intent).setData(null))
+
+        val d = Sesion.parseDeepLink(uri.toString(), esperado)
+        if (d == null) {
+            muestraLogin(getString(R.string.login_enlace_malo), puedeJugar = sesionValida())
+            return
+        }
+        if (!Sesion.valida(d, ahora())) {
+            muestraLogin(getString(R.string.login_llega_caducada), puedeJugar = false)
+            return
+        }
+        almacen.guarda(d)
+        cargaJuego(d)
+    }
+
+    private fun sesionValida(): Boolean = almacen.lee()?.let { Sesion.valida(it, ahora()) } == true
+
+    /** El juego ha acabado en la pantalla de login de Access: la sesión ya no vale. */
+    private fun sesionCaducada() {
+        if (esperandoLogin) return
+        almacen.borra()
+        borraCookie()
+        if (!intentoAutoHecho) {
+            intentoAutoHecho = true
+            abreLogin()
+        } else {
+            muestraLogin(getString(R.string.login_caducada), puedeJugar = false)
+        }
+    }
+
+    private fun borraCookie() {
+        val cm = CookieManager.getInstance()
+        cm.setCookie(Config.URL_JUEGO, "$COOKIE=; Path=/; Max-Age=0; Secure")
+        cm.setCookie(Config.URL_JUEGO, "$COOKIE=; Domain=${Config.DOMINIO}; Path=/; Max-Age=0; Secure")
+        cm.flush()
+    }
+
+    /** Pone la cookie de Access y, cuando está puesta, carga el juego (si no estaba ya). */
+    private fun cargaJuego(d: Datos) {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        // Una cookie vieja sin Domain (la que pone Access) podría tapar a la nueva.
+        cm.setCookie(Config.URL_JUEGO, "$COOKIE=; Path=/; Max-Age=0; Secure")
+        cm.setCookie(
+            Config.URL_JUEGO,
+            "$COOKIE=${d.jwt}; Domain=${Config.DOMINIO}; Path=/; Secure",
+        ) {
+            cm.flush()
+            muestraJuego()
+        }
+    }
+
+    private fun muestraJuego() {
+        val w = webView ?: return
+        pantallaLogin.visibility = View.GONE
+        if (!paginaVisible) {
+            val guardado = estadoWeb
+            estadoWeb = null
+            if (guardado == null || w.restoreState(guardado) == null) w.loadUrl(Config.URL_JUEGO)
+        }
+        arrancaServicio()
+        pidePermisoAvisosUnaVez()
+    }
+
+    private fun juegoEnPantalla(): Boolean = webView != null && pantallaLogin.visibility != View.VISIBLE
+
+    /** Android solo deja arrancarlo con la app delante: si aún no lo está, se reintenta en onResume. */
+    private fun arrancaServicio() {
+        try {
+            ServicioJuego.arranca(this)
+        } catch (e: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException: se intentará al volver a primer plano.
+        }
+    }
+
+    private fun pidePermisoAvisosUnaVez() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val prefs = getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(K_PERMISO_PEDIDO, false)) return
+        prefs.edit().putBoolean(K_PERMISO_PEDIDO, true).apply()
+        pidePermisoAvisos.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    // ───────────────────────── Pantallas ─────────────────────────
+
+    private fun llenar() = FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+    )
+
+    private fun dp(v: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+
+    private fun creaPantallaLogin(): LinearLayout {
+        val l = LinearLayout(this)
+        l.orientation = LinearLayout.VERTICAL
+        l.gravity = Gravity.CENTER
+        l.setPadding(dp(32), dp(32), dp(32), dp(32))
+        l.setBackgroundColor(ContextCompat.getColor(this, R.color.fondo))
+        l.isClickable = true // que los toques no lleguen al WebView de detrás
+
+        val icono = ImageView(this)
+        icono.setImageResource(R.mipmap.ic_launcher)
+        l.addView(icono, LinearLayout.LayoutParams(dp(96), dp(96)))
+
+        val titulo = TextView(this)
+        titulo.text = getString(R.string.app_name)
+        titulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+        titulo.setTextColor(ContextCompat.getColor(this, R.color.texto))
+        titulo.gravity = Gravity.CENTER
+        titulo.setPadding(0, dp(12), 0, dp(12))
+        l.addView(titulo)
+
+        textoLogin = TextView(this)
+        textoLogin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        textoLogin.setTextColor(ContextCompat.getColor(this, R.color.texto))
+        textoLogin.gravity = Gravity.CENTER
+        textoLogin.setPadding(0, 0, 0, dp(24))
+        l.addView(textoLogin)
+
+        val iniciar = Button(this)
+        iniciar.text = getString(R.string.login_boton)
+        iniciar.setOnClickListener { abreLogin() }
+        l.addView(iniciar)
+
+        botonJugar = Button(this)
+        botonJugar.text = getString(R.string.login_jugar_ya)
+        botonJugar.setOnClickListener {
+            val d = almacen.lee()
+            if (d != null && Sesion.valida(d, ahora())) cargaJuego(d) else arranca()
+        }
+        l.addView(botonJugar)
+
+        val version = TextView(this)
+        version.text = getString(R.string.version_y_actualizar, BuildConfig.VERSION_NAME)
+        version.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        version.setTextColor(ContextCompat.getColor(this, R.color.texto_suave))
+        version.gravity = Gravity.CENTER
+        version.setPadding(0, dp(32), 0, 0)
+        version.setOnClickListener { buscaActualizacion() }
+        l.addView(version)
+
+        l.visibility = View.GONE
+        return l
+    }
+
+    private fun muestraLogin(mensaje: String, puedeJugar: Boolean) {
+        textoLogin.text = mensaje
+        botonJugar.visibility = if (puedeJugar) View.VISIBLE else View.GONE
+        pantallaLogin.visibility = View.VISIBLE
+    }
+
+    /** Atrás: historial de la web; si no hay, menú con versión, actualización y cerrar. */
+    private fun atras() {
+        val w = webView
+        if (pantallaLogin.visibility == View.VISIBLE) {
+            moveTaskToBack(true)
+        } else if (w != null && w.canGoBack()) {
+            w.goBack()
+        } else {
+            menu()
+        }
+    }
+
+    private fun menu() {
+        val opciones = arrayOf(
+            getString(R.string.menu_minimizar),
+            getString(R.string.menu_actualizar),
+            getString(R.string.menu_cerrar),
+        )
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(getString(R.string.menu_titulo, BuildConfig.VERSION_NAME))
+            .setItems(opciones) { _, i ->
+                when (i) {
+                    0 -> moveTaskToBack(true)
+                    1 -> buscaActualizacion()
+                    2 -> cierraConGuardado()
+                }
+            }
+            .setNegativeButton(R.string.menu_seguir, null)
+            .show()
+    }
+
+    // ───────────────────────── WebView ─────────────────────────
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private fun creaWebView(): WebView {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         val w = WebView(this)
@@ -83,18 +388,37 @@ class MainActivity : ComponentActivity() {
             loadWithOverviewMode = true
             textZoom = 100 // que el tamaño de letra del sistema no descoloque la interfaz
         }
+        w.addJavascriptInterface(PuenteJs(this), PuenteJs.NOMBRE)
         w.webChromeClient = WebChromeClient() // sin esto no salen alert/confirm (avisos de conflicto)
         w.webViewClient = ClienteJuego()
         return w
     }
 
-    /** Dentro del WebView solo el dominio del juego; el resto se abre en Chrome (u otra app). */
+    /** Dentro del WebView solo el dominio del juego; el login de Access = sesión caducada. */
     private inner class ClienteJuego : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
-            if (Config.esUrlDelJuego(request.url.toString())) return false
+            val url = request.url.toString()
+            if (Config.esUrlDelJuego(url)) return false
+            if (Config.esLoginDeAccess(url)) {
+                paginaVisible = false
+                sesionCaducada()
+                return true
+            }
             abreFuera(request.url)
             return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            paginaVisible = false
+            if (Config.esLoginDeAccess(url)) {
+                view.stopLoading()
+                sesionCaducada()
+            }
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            paginaVisible = Config.esUrlDelJuego(url)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -103,6 +427,7 @@ class MainActivity : ComponentActivity() {
                 (view.parent as? ViewGroup)?.removeView(view)
                 view.destroy()
                 webView = null
+                paginaVisible = false
                 recreate()
             }
             return true
@@ -117,6 +442,62 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ───────────────────────── Puente (PuenteJs.Anfitrion) ─────────────────────────
+
+    private val vibrador: Vibrator? by lazy {
+        if (Build.VERSION.SDK_INT >= 31) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
+    override fun vibra(ms: Long) {
+        val v = vibrador ?: return
+        if (!v.hasVibrator()) return
+        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+
+    override fun guardadoListo(resultado: String) {
+        // Subidas normales de la web: no hay nada que hacer en la app de momento.
+    }
+
+    override fun subidaParaCerrar(resultado: String) {
+        if (!esperandoCierre) return
+        esperandoCierre = false
+        principal.removeCallbacks(cierreAgotado)
+        if (resultado == "error") ServicioJuego.avisaSubidaDudosa(this)
+        terminaDeVerdad()
+    }
+
+    override fun buscaActualizacion() {
+        abreFuera(Uri.parse(Config.URL_RELEASES))
+    }
+
+    // ───────────────────────── Cerrar ─────────────────────────
+
+    /** «Cerrar» (notificación o menú): sube lo pendiente, espera como mucho 10 s y cierra. */
+    private fun cierraConGuardado() {
+        if (esperandoCierre) return
+        val w = webView
+        if (w == null || !paginaVisible) {
+            terminaDeVerdad()
+            return
+        }
+        esperandoCierre = true
+        Toast.makeText(this, R.string.cerrando_subiendo, Toast.LENGTH_SHORT).show()
+        w.evaluateJavascript(PuenteJs.JS_SUBE_PARA_CERRAR, null)
+        principal.postDelayed(cierreAgotado, ESPERA_CIERRE_MS)
+    }
+
+    private fun terminaDeVerdad() {
+        ServicioJuego.para(this)
+        finishAndRemoveTask()
+    }
+
+    // ───────────────────────── Ciclo de vida ─────────────────────────
+
     /** Juego a pantalla completa: barras del sistema ocultas (salen deslizando desde el borde). */
     private fun pantallaCompleta() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -129,8 +510,8 @@ class MainActivity : ComponentActivity() {
      * Con pantalla completa Android ya no encoge la ventana al sacar el teclado (chat):
      * se deja hueco a mano para el teclado y para la muesca de la cámara.
      */
-    private fun respetaTecladoYMuesca(caja: FrameLayout) {
-        ViewCompat.setOnApplyWindowInsetsListener(caja) { v, insets ->
+    private fun respetaTecladoYMuesca(vista: FrameLayout) {
+        ViewCompat.setOnApplyWindowInsetsListener(vista) { v, insets ->
             val hueco = insets.getInsets(
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
             )
@@ -147,24 +528,62 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         webView?.onResume()
+        if (juegoEnPantalla() && !esperandoCierre) arrancaServicio()
+        if (esperandoLogin && salioAlLogin) {
+            // Se ha vuelto de Chrome sin el enlace de login (atrás, cerrar la pestaña…).
+            esperandoLogin = false
+            salioAlLogin = false
+            muestraLogin(getString(R.string.login_no_completado), puedeJugar = sesionValida())
+        }
     }
 
     override fun onPause() {
         webView?.onPause()
+        if (esperandoLogin) salioAlLogin = true
         super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A segundo plano: que la web suba ya lo que tenga pendiente.
+        if (paginaVisible && !isChangingConfigurations && !esperandoCierre) {
+            webView?.evaluateJavascript(PuenteJs.JS_SUBE_YA, null)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView?.saveState(outState)
+        outState.putBoolean(K_INTENTO_AUTO, intentoAutoHecho)
+        outState.putBoolean(K_ESPERANDO_LOGIN, esperandoLogin)
+        outState.putBoolean(K_SALIO_AL_LOGIN, salioAlLogin)
+        val w = webView
+        if (w != null && paginaVisible) {
+            val b = Bundle()
+            w.saveState(b)
+            outState.putBundle(K_WEB, b)
+        }
     }
 
     override fun onDestroy() {
+        principal.removeCallbacks(cierreAgotado)
+        if (ServicioJuego.alCerrar === alCerrar) ServicioJuego.alCerrar = null
+        if (isFinishing) ServicioJuego.para(this)
         webView?.let { w ->
             (w.parent as? ViewGroup)?.removeView(w)
             w.destroy()
         }
         webView = null
         super.onDestroy()
+    }
+
+    private companion object {
+        const val COOKIE = "CF_Authorization"
+        const val ESPERA_CIERRE_MS = 10_000L
+        const val PREFS_APP = "app"
+        const val K_PERMISO_PEDIDO = "permiso_avisos_pedido"
+        const val K_INTENTO_AUTO = "intento_auto"
+        const val K_ESPERANDO_LOGIN = "esperando_login"
+        const val K_SALIO_AL_LOGIN = "salio_al_login"
+        const val K_WEB = "web"
     }
 }

@@ -5,6 +5,13 @@ App Android de [Esmeralda](https://poke.crove.cc/): el juego en un WebView propi
 - Paquete `cc.crove.esmeralda`, Android 9 o superior (minSdk 28, targetSdk 35).
 - Kotlin + Gradle (Kotlin DSL), JDK 17. Diseño en `docs/diseno.md`; plan de la fase 1 en `docs/superpowers/plans/`.
 
+## Cómo funciona
+
+- **Login:** la app abre en Chrome (Custom Tab) `https://poke.crove.cc/apk/login?state=<aleatorio>`; el Worker vuelve con `esmeralda://login#jwt=…&exp=…&email=…&state=…`. La app solo lo acepta si el `state` es el suyo y el JWT es de la app de Access del juego; lo guarda cifrado y lo pone como cookie `CF_Authorization`. Si caduca, un intento automático por Chrome y luego botón «Iniciar sesión».
+- **Segundo plano:** notificación fija «Esmeralda en marcha» (servicio en primer plano) con botón «Cerrar», que sube la partida antes de cerrar (máx. 10 s).
+- **Puente con la web:** `window.EsmApp` con `version()`, `vibra(ms)`, `guardadoListo(resultado)` y `buscaActualizacion()`.
+- **Botón Atrás** sin historial en la web: menú con la versión, «Buscar actualización» (abre la última Release) y «Cerrar Esmeralda».
+
 ## Compilar
 
 GitHub Actions (`.github/workflows/apk.yml`) compila y pasa las pruebas en cada push a `main` o `fase1` y en cada PR:

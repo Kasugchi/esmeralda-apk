@@ -2,4 +2,6 @@
 <resources>
     <!-- Mismo color de fondo que la PWA (manifest: background_color) -->
     <color name="fondo">#0B1A14</color>
+    <color name="texto">#E8F5EE</color>
+    <color name="texto_suave">#8FB5A3</color>
 </resources>

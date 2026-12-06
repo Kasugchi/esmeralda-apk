@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:allowBackup="false"
@@ -12,7 +16,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Esmeralda">
 
-        <!-- singleTask: el deep link del login (Tarea 4) vuelve a esta misma pantalla.
+        <!-- singleTask: el deep link del login vuelve a esta misma pantalla (y cierra la Custom Tab).
              configChanges: girar el móvil o sacar el teclado no recarga el juego. -->
         <activity
             android:name=".MainActivity"
@@ -24,7 +28,26 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Vuelta del login: esmeralda://login#jwt=…&exp=…&email=…&state=… -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="login"
+                    android:scheme="esmeralda" />
+            </intent-filter>
         </activity>
+
+        <!-- Mantiene vivo el proceso mientras el juego está abierto (notificación «Esmeralda en marcha»). -->
+        <service
+            android:name=".ServicioJuego"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Mantener abierto el juego para que no se pierda la partida sin subir" />
+        </service>
     </application>
 
 </manifest>
