@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Esmeralda" parent="android:Theme.Material.NoActionBar">
+        <!-- Fondo oscuro desde el primer instante: sin destello blanco al abrir -->
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:colorBackground">@color/fondo</item>
+    </style>
+</resources>
