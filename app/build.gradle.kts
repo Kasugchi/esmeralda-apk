@@ -81,6 +81,8 @@ dependencies {
     implementation(libs.androidx.health.connect)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    // Firebase arrastra un androidx.fragment viejo (< 1.3) y lint exige >= 1.3 para registerForActivityResult.
+    implementation(libs.androidx.fragment.ktx)
     implementation(libs.okhttp)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
