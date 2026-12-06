@@ -16,7 +16,8 @@ val hayFirma: Boolean = rutaKeystore?.let { file(it).exists() } == true
 
 android {
     namespace = "cc.crove.esmeralda"
-    compileSdk = 35
+    // 36 para compilar contra androidx.webkit 1.18; el comportamiento lo marca targetSdk (35).
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "cc.crove.esmeralda"
@@ -66,6 +67,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.security.crypto)
 
     testImplementation(libs.junit)

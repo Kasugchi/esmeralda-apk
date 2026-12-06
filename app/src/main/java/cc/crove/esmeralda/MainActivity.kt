@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,6 +22,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -30,6 +33,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -41,6 +45,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONTokener
 
 /**
  * La app: el juego en un WebView a pantalla completa, con la sesión de Access que trae Chrome.
@@ -59,6 +66,10 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     private lateinit var botonJugar: Button
 
     private val principal = Handler(Looper.getMainLooper())
+
+    /** Últimos mensajes de consola de la web y estado del aislamiento (para «Diagnóstico»). */
+    private val consola = RegistroConsola()
+    private var estadoAislamiento = "sin comprobar"
 
     /** Ya se ha intentado renovar solo por Chrome en este arranque (evita el bucle). */
     private var intentoAutoHecho = false
@@ -385,6 +396,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         val opciones = arrayOf(
             getString(R.string.menu_minimizar),
             getString(R.string.menu_actualizar),
+            getString(R.string.menu_diagnostico),
             getString(R.string.menu_cerrar),
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -393,10 +405,70 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
                 when (i) {
                     0 -> moveTaskToBack(true)
                     1 -> buscaActualizacion()
-                    2 -> cierraConGuardado()
+                    2 -> muestraDiagnostico()
+                    3 -> cierraConGuardado()
                 }
             }
             .setNegativeButton(R.string.menu_seguir, null)
+            .show()
+    }
+
+    // ───────────────────────── Diagnóstico ─────────────────────────
+
+    /** Datos para saber por qué no arranca el juego: WebView, aislamiento, hilos y consola. */
+    private fun muestraDiagnostico() {
+        val w = webView
+        if (w == null) {
+            enseñaDiagnostico(textoDiagnostico("(sin WebView)"))
+            return
+        }
+        w.evaluateJavascript(JS_DIAGNOSTICO) { crudo ->
+            // evaluateJavascript devuelve el valor como JSON: aquí, una cadena JSON entre comillas.
+            val valor = try {
+                JSONTokener(crudo).nextValue()?.toString() ?: crudo
+            } catch (e: Exception) {
+                crudo
+            }
+            enseñaDiagnostico(textoDiagnostico(valor))
+        }
+    }
+
+    private fun textoDiagnostico(resultadoJs: String?): String {
+        val paquete = WebView.getCurrentWebViewPackage()
+        val webViewTxt = if (paquete == null) "desconocido" else "${paquete.packageName} ${paquete.versionName}"
+        val consolaTxt = consola.todas().let { if (it.isEmpty()) "(vacía)" else it.joinToString("\n") }
+        return buildString {
+            appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("WebView: $webViewTxt")
+            appendLine("Aislamiento: $estadoAislamiento")
+            appendLine("User agent: ${webView?.settings?.userAgentString}")
+            appendLine("URL: ${webView?.url}")
+            appendLine("JS: $resultadoJs")
+            appendLine()
+            appendLine("Consola (últimos ${consola.todas().size}):")
+            append(consolaTxt)
+        }
+    }
+
+    private fun enseñaDiagnostico(texto: String) {
+        if (isFinishing || isDestroyed) return
+        val t = TextView(this)
+        t.text = texto
+        t.setTextIsSelectable(true)
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        t.setPadding(dp(20), dp(12), dp(20), dp(12))
+        val desliza = ScrollView(this)
+        desliza.addView(t)
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.menu_diagnostico)
+            .setView(desliza)
+            .setPositiveButton(R.string.diagnostico_copiar) { _, _ ->
+                val portapapeles = getSystemService(ClipboardManager::class.java)
+                portapapeles?.setPrimaryClip(ClipData.newPlainText("Diagnóstico de Esmeralda", texto))
+                Toast.makeText(this, R.string.diagnostico_copiado, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.diagnostico_cerrar, null)
             .show()
     }
 
@@ -420,9 +492,37 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             textZoom = 100 // que el tamaño de letra del sistema no descoloque la interfaz
         }
         w.addJavascriptInterface(PuenteJs(this), PuenteJs.NOMBRE)
-        w.webChromeClient = WebChromeClient() // sin esto no salen alert/confirm (avisos de conflicto)
+        // Sin WebChromeClient no salen alert/confirm (avisos de conflicto); además guarda la consola.
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                consola.apunta(m.messageLevel().name, m.message(), m.sourceId(), m.lineNumber())
+                return super.onConsoleMessage(m)
+            }
+        }
         w.webViewClient = ClienteJuego()
+        activaAislamiento(w)
         return w
+    }
+
+    /**
+     * mGBA usa hilos (WebAssembly con memoria compartida): necesita crossOriginIsolated, y el
+     * WebView no lo da con COOP/COEP porque no aísla procesos por sitio. Desde AndroidX WebKit
+     * 1.18 se puede permitir para orígenes de confianza (Profile#setCrossOriginIsolatedAllowlist);
+     * la página tiene que mandar además la cabecera Document-Isolation-Policy.
+     */
+    private fun activaAislamiento(w: WebView) {
+        estadoAislamiento = try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST)
+            ) {
+                WebViewCompat.getProfile(w).setCrossOriginIsolatedAllowlist(setOf(ORIGEN_JUEGO))
+                "lista permitida puesta (${ORIGEN_JUEGO})"
+            } else {
+                "este WebView no lo admite (hay que actualizar «Android System WebView»)"
+            }
+        } catch (e: Exception) {
+            "error al activarlo: $e"
+        }
     }
 
     /** Dentro del WebView solo el dominio del juego; el login de Access = sesión caducada. */
@@ -641,6 +741,17 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
     private companion object {
         const val COOKIE = "CF_Authorization"
+        const val ORIGEN_JUEGO = "https://poke.crove.cc"
+
+        /** Lo que pidió el controlador y, además, si la memoria compartida se puede clonar (enviar a un worker). */
+        const val JS_DIAGNOSTICO =
+            "JSON.stringify({coi:self.crossOriginIsolated,sab:typeof SharedArrayBuffer," +
+                "wasm:typeof WebAssembly," +
+                "threads:(()=>{try{new WebAssembly.Memory({initial:1,maximum:1,shared:true});return true}" +
+                "catch(e){return String(e)}})()," +
+                "clonar:(()=>{try{structuredClone(new WebAssembly.Memory({initial:1,maximum:1,shared:true}));" +
+                "return true}catch(e){return String(e)}})()," +
+                "url:location.href})"
         const val ESPERA_CIERRE_MS = 10_000L
         const val UMBRAL_RENOVAR_VOLVER_S = 3_600L
         const val PREFS_APP = "app"

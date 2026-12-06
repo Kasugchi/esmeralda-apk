@@ -20,6 +20,10 @@
     <string name="menu_titulo">Esmeralda %1$s</string>
     <string name="menu_minimizar">Minimizar</string>
     <string name="menu_actualizar">Buscar actualización</string>
+    <string name="menu_diagnostico">Diagnóstico</string>
+    <string name="diagnostico_copiar">Copiar</string>
+    <string name="diagnostico_copiado">Diagnóstico copiado</string>
+    <string name="diagnostico_cerrar">Cerrar</string>
     <string name="menu_cerrar">Cerrar Esmeralda</string>
     <string name="menu_seguir">Seguir jugando</string>
 

@@ -4,6 +4,7 @@ kotlin = "2.1.21"
 coreKtx = "1.15.0"
 activity = "1.9.3"
 browser = "1.8.0"
+webkit = "1.18.0"
 securityCrypto = "1.1.0-alpha06"
 junit = "4.13.2"
 
@@ -11,6 +12,7 @@ junit = "4.13.2"
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-ktx = { group = "androidx.activity", name = "activity-ktx", version.ref = "activity" }
 androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
