@@ -106,6 +106,12 @@ Botones táctiles (10 ms), golpe recibido en combate y bumpers del pinball (vía
 - Clave de firma: se genera una vez, se guarda como secretos del repo (`KEYSTORE_B64`, contraseñas) y nunca en el código; así cada versión se instala encima de la anterior.
 - La app mira la última Release al abrirse y ofrece «Hay versión nueva» con enlace de descarga. Como el repo es privado, la consulta y descarga de Releases necesitan un token: en su lugar el Worker de esmeralda-web sirve `GET /apk/ultima` (versión + URL firmada en R2 donde el workflow sube el APK). Decisión: el workflow sube el APK al bucket R2 del juego y el Worker lo sirve protegido por Access.
 
+### Barra de menú inferior (pedido por Carlos, 2026-12-06)
+
+- En la app, una barra fija abajo con iconos: Chat, Mapa, Equipo, Opciones (el menú ☰ de la web) y, para admins, Admin. Sustituye al botón ☰ flotante y al botón de chat de la web dentro de la app.
+- Cada icono abre el panel correspondiente de la web (la web expone `window.esmAbre(seccion)`); en pantalla doble, la sección elegida se muestra en la mitad de abajo en vez de como ventana.
+- Fuera de la app (Chrome/PWA) la web se queda como está.
+
 ## Fases (cada una se instala y se prueba)
 
 1. Base: login por Chrome, juego en la app, servicio en primer plano, guardado a prueba de cierres (web + app), compilación y actualización.
