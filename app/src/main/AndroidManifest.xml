@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Actualizar la app desde dentro (Android pregunta antes de instalar) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -94,6 +96,11 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="admin" />
+
+        <!-- Respuesta del instalador al actualizar la app (Actualizador.kt) -->
+        <receiver
+            android:name=".ResultadoInstalacion"
+            android:exported="false" />
 
         <!-- Mantiene vivo el proceso mientras el juego está abierto (notificación «Esmeralda en marcha»). -->
         <service

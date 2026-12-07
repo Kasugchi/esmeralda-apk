@@ -20,6 +20,21 @@
     <string name="menu_titulo">Esmeralda %1$s</string>
     <string name="menu_minimizar">Minimizar</string>
     <string name="menu_actualizar">Buscar actualización</string>
+
+    <!-- Actualizar la app -->
+    <string name="actualizar_buscando">Buscando actualización…</string>
+    <string name="actualizar_al_dia">Ya tienes la última versión (%1$s)</string>
+    <string name="actualizar_sin_red">No he podido comprobar si hay versión nueva. Mira tu conexión.</string>
+    <string name="actualizar_titulo">Versión nueva de Esmeralda</string>
+    <string name="actualizar_mensaje">Hay una versión nueva (%1$s); tienes la %2$s. Tu partida se guarda antes. ¿Actualizar ahora?</string>
+    <string name="actualizar_si">Actualizar</string>
+    <string name="actualizar_luego">Luego</string>
+    <string name="actualizar_permiso">Para actualizarse sola, Android tiene que dejar a Esmeralda instalar apps. Solo se pide una vez: activa «Permitir de esta fuente» y vuelve.</string>
+    <string name="actualizar_permiso_ir">Ir a ajustes</string>
+    <string name="actualizar_descargando">Descargando la %1$s…</string>
+    <string name="actualizar_fallo_descarga">No se pudo descargar la actualización. Inténtalo más tarde.</string>
+    <string name="actualizar_fallo_instalar">No se pudo instalar la actualización.</string>
+    <string name="actualizar_cancelado">Actualización cancelada</string>
     <string name="menu_pasos">Conectar pasos</string>
     <string name="menu_diagnostico">Diagnóstico</string>
     <string name="diagnostico_copiar">Copiar</string>

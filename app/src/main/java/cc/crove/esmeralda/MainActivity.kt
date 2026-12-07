@@ -3,6 +3,8 @@ package cc.crove.esmeralda
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.widget.ProgressBar
+import android.provider.Settings
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -898,7 +900,84 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     }
 
     override fun buscaActualizacion() {
-        abreFuera(Uri.parse(Config.URL_RELEASES))
+        miraActualizacion(aMano = true)
+    }
+
+    // ───────────────────────── Actualizar la app ─────────────────────────
+
+    private var actualizando = false
+    private var pendienteDePermiso: Actualizacion.Nueva? = null
+
+    /** Mira la última versión: a mano avisa también si ya tienes la última; sola, solo si hay una nueva. */
+    private fun miraActualizacion(aMano: Boolean) {
+        if (actualizando) return
+        val prefs = getSharedPreferences("actualizacion", Context.MODE_PRIVATE)
+        if (!aMano && !Actualizacion.tocaMirar(prefs.getLong("ultima", 0), System.currentTimeMillis())) return
+        if (aMano) Toast.makeText(this, R.string.actualizar_buscando, Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val n = Actualizador.ultima()
+            if (n != null) prefs.edit().putLong("ultima", System.currentTimeMillis()).apply()
+            when {
+                Actualizacion.esNueva(n, BuildConfig.VERSION_CODE) -> ofreceActualizacion(n!!)
+                aMano && n == null -> Toast.makeText(this@MainActivity, R.string.actualizar_sin_red, Toast.LENGTH_LONG).show()
+                aMano -> Toast.makeText(this@MainActivity, getString(R.string.actualizar_al_dia, BuildConfig.VERSION_NAME), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun ofreceActualizacion(n: Actualizacion.Nueva) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.actualizar_titulo)
+            .setMessage(getString(R.string.actualizar_mensaje, n.nombre, BuildConfig.VERSION_NAME))
+            .setPositiveButton(R.string.actualizar_si) { _, _ -> actualiza(n) }
+            .setNegativeButton(R.string.actualizar_luego, null)
+            .show()
+    }
+
+    /** Descarga e instala; si Android aún no deja a Esmeralda instalar, primero se pide ese permiso (una vez). */
+    private fun actualiza(n: Actualizacion.Nueva) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendienteDePermiso = n
+            AlertDialog.Builder(this)
+                .setTitle(R.string.actualizar_titulo)
+                .setMessage(R.string.actualizar_permiso)
+                .setPositiveButton(R.string.actualizar_permiso_ir) { _, _ ->
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                    } catch (e: ActivityNotFoundException) {
+                        pendienteDePermiso = null
+                        Toast.makeText(this, R.string.actualizar_fallo_instalar, Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton(R.string.actualizar_luego) { _, _ -> pendienteDePermiso = null }
+                .show()
+            return
+        }
+        actualizando = true
+        webView?.evaluateJavascript(PuenteJs.JS_SUBE_YA, null) // que la partida suba mientras se descarga
+        val barra = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; isIndeterminate = true }
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val m = (20 * resources.displayMetrics.density).toInt()
+            setPadding(m, m / 2, m, 0)
+            addView(barra)
+        }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.actualizar_descargando, n.nombre))
+            .setView(caja)
+            .setCancelable(false)
+            .show()
+        lifecycleScope.launch {
+            val apk = Actualizador.descarga(this@MainActivity, n.url) { p ->
+                if (p >= 0) { barra.isIndeterminate = false; barra.progress = p }
+            }
+            dialogo.dismiss()
+            actualizando = false
+            if (apk == null || !Actualizador.instala(this@MainActivity, apk)) {
+                Toast.makeText(this@MainActivity, R.string.actualizar_fallo_descarga, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     // ───────────────────────── Cerrar ─────────────────────────
@@ -976,6 +1055,14 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     override fun onResume() {
         super.onResume()
         webView?.onResume()
+        // Volviendo de dar el permiso de instalar: se sigue con la actualización; si no, se mira sola cada 6 h
+        val pendiente = pendienteDePermiso
+        if (pendiente != null) {
+            pendienteDePermiso = null
+            if (packageManager.canRequestPackageInstalls()) actualiza(pendiente)
+        } else {
+            miraActualizacion(aMano = false)
+        }
         if (juegoEnPantalla() && !esperandoCierre) arrancaServicio()
         if (esperandoLogin && salioAlLogin) {
             // Se ha vuelto de Chrome sin el enlace de login (atrás, cerrar la pestaña…).
