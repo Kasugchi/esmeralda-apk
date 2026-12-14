@@ -57,7 +57,7 @@
             android:name=".AdminActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
             android:exported="false"
-            android:label="@string/barra_admin"
+            android:label="@string/op_panel_admin"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- Qué datos de salud se leen y para qué: Health Connect la exige y la abre él. -->
