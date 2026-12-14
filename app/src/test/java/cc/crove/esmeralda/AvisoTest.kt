@@ -48,6 +48,6 @@ class AvisoTest {
         assertNull(ReglasAvisos.jsAbre("x');alert(1);('"))
         val js = ReglasAvisos.jsAbre("mapa")!!
         assertTrue(js.contains("esmAbre('mapa')"))
-        for (s in listOf("chat", "mapa", "equipo", "opciones", "admin", "pasos")) assertTrue(ReglasAvisos.jsAbre(s) != null)
+        for (s in listOf("chat", "mapa", "equipo", "opciones", "admin", "pasos", "kairos")) assertTrue(ReglasAvisos.jsAbre(s) != null)
     }
 }
