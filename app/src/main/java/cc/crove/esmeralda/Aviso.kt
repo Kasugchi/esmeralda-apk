@@ -12,7 +12,7 @@ object ReglasAvisos {
     val CANALES = listOf("regalos", "retos", "incursiones", "chat", "admin")
 
     /** Secciones de `window.esmAbre(seccion)`. */
-    val SECCIONES = setOf("chat", "mapa", "equipo", "opciones", "admin", "pasos")
+    val SECCIONES = setOf("chat", "mapa", "equipo", "opciones", "admin", "pasos", "kairos")
 
     /** `{canal, titulo, texto, abrir?}` → [Aviso], o null si el canal no es conocido o no hay título. */
     fun desdeDatos(datos: Map<String, String>): Aviso? {

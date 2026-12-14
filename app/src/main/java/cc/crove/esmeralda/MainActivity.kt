@@ -69,8 +69,11 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
     private lateinit var almacen: AlmacenSesion
     private lateinit var ajustes: Ajustes
-    private lateinit var barra: LinearLayout
-    private lateinit var botonAdmin: TextView
+    private lateinit var barraApp: BarraApp
+
+    /** Alto de la barra de Android aunque esté escondida (para que nada de la app quede debajo). */
+    private var navAbajo = 0
+    private var vistaCierre: View? = null
     private lateinit var caja: FrameLayout
     private var webView: WebView? = null
     private lateinit var pantallaLogin: LinearLayout
@@ -139,10 +142,12 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         val columna = LinearLayout(this)
         columna.orientation = LinearLayout.VERTICAL
         columna.addView(vista, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        barra = creaBarra()
-        columna.addView(barra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
-        ajustaBarra()
+        barraApp = BarraApp(this, ajustes, columna) { tocaBarra(it) }
+        columna.addView(barraApp.barra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         caja.addView(columna, llenar())
+        barraApp.orientacion(enHorizontal())
+        caja.addView(barraApp.pestana)
+        caja.addView(barraApp.circulo)
         pantallaLogin = creaPantallaLogin()
         caja.addView(pantallaLogin, llenar())
         setContentView(caja)
@@ -315,90 +320,60 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         }
     }
 
-    // ───────────────────────── Barra de menú inferior ─────────────────────────
+    // ───────────────────────── Barra de abajo y menú ─────────────────────────
 
-    private val botonesBarra = mutableListOf<Pair<TextView, Pair<String, String>>>()
+    private fun enHorizontal() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    private fun creaBarra(): LinearLayout {
-        val b = LinearLayout(this)
-        b.orientation = LinearLayout.HORIZONTAL
-        b.setBackgroundColor(ContextCompat.getColor(this, R.color.barra))
-        val fondoToque = TypedValue().also {
-            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true)
-        }.resourceId
-        fun boton(emoji: String, etiqueta: Int, accion: () -> Unit): TextView {
-            val t = TextView(this)
-            val nombre = getString(etiqueta)
-            t.gravity = Gravity.CENTER
-            t.setTextColor(ContextCompat.getColor(this, R.color.texto))
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            t.contentDescription = nombre
-            if (fondoToque != 0) t.setBackgroundResource(fondoToque)
-            t.setOnClickListener { accion() }
-            botonesBarra.add(t to (emoji to nombre))
-            b.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            return t
+    private fun tocaBarra(boton: String) {
+        if (boton == "menu") {
+            menuApp()
+            return
         }
-        boton("💬", R.string.barra_chat) { abreSeccion("chat") }
-        boton("🗺️", R.string.barra_mapa) { abreSeccion("mapa") }
-        boton("🎒", R.string.barra_equipo) { abreSeccion("equipo") }
-        boton("☰", R.string.barra_opciones) { menuOpciones() }
-        botonAdmin = boton("🛡️", R.string.barra_admin) { abreAdmin() }
-        botonAdmin.visibility = if (ajustes.esAdmin) View.VISIBLE else View.GONE
-        return b
-    }
-
-    /** En horizontal la barra es más baja y solo con iconos (la altura es oro para el juego). */
-    private fun ajustaBarra() {
-        val horizontal = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        for ((t, datos) in botonesBarra) {
-            t.text = if (horizontal) datos.first else "${datos.first}\n${datos.second}"
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (horizontal) 18f else 12f)
-        }
-        barra.layoutParams?.let { lp ->
-            lp.height = dp(if (horizontal) 40 else 56)
-            barra.layoutParams = lp
-        }
+        val s = ReglasBarra.seccion(boton) ?: return
+        barraApp.activo = ReglasBarra.activoTrasTocar(barraApp.activo, boton)
+        abreSeccion(s)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        ajustaBarra()
+        barraApp.orientacion(enHorizontal())
     }
 
-    /** Opciones: las del juego (web) y las de la app. */
-    private fun menuOpciones() {
-        val opciones = mutableListOf<Pair<String, () -> Unit>>()
-        fun op(texto: String, accion: () -> Unit) {
-            opciones.add(texto to accion)
+    /** El menú de la app (☰ de la barra y Atrás sin nada abierto): partida, ajustes, admin y app. */
+    private fun menuApp() {
+        val h = HojaMenu(this, navAbajo)
+        h.titulo(getString(R.string.app_name), getString(R.string.menu_version, BuildConfig.VERSION_NAME))
+        h.seccion(R.string.hoja_partida)
+        h.fila(R.string.op_juego) { abreSeccion("opciones") }
+        h.fila(R.string.op_mapa) {
+            barraApp.activo = null
+            abreSeccion("mapa")
         }
-        op(getString(R.string.op_juego)) { abreSeccion("opciones") }
-        op(getString(if (ajustes.pantalla == "doble") R.string.op_pantalla_doble else R.string.op_pantalla_simple)) {
-            val nueva = ReglasWeb.otraPantalla(ajustes.pantalla)
+        h.seccion(R.string.hoja_ajustes)
+        h.interruptor(R.string.op_pantalla_doble, getString(R.string.op_pantalla_doble_sub), ajustes.pantalla == "doble") { si ->
+            val nueva = if (si) "doble" else "simple"
             ajustes.pantalla = nueva
-            val js = ReglasWeb.jsPantalla(nueva)
-            if (js != null) webView?.evaluateJavascript(js, null)
+            ReglasWeb.jsPantalla(nueva)?.let { webView?.evaluateJavascript(it, null) }
         }
-        op(getString(if (ajustes.vibracion) R.string.op_vibracion_si else R.string.op_vibracion_no)) {
-            ajustes.vibracion = !ajustes.vibracion
-            webView?.evaluateJavascript(ReglasWeb.jsVibracion(ajustes.vibracion), null)
+        h.interruptor(R.string.op_vibracion, valor = ajustes.vibracion) { si ->
+            ajustes.vibracion = si
+            webView?.evaluateJavascript(ReglasWeb.jsVibracion(si), null)
         }
-        op(getString(R.string.op_ver_pasos)) { abreSeccion("pasos") }
-        op(getString(R.string.menu_pasos)) { conectaPasos() }
+        val pasos = if (SincroPasos.conectados(this)) R.string.op_pasos_si else R.string.op_pasos_no
+        h.fila(R.string.op_pasos, valor = getString(pasos)) { conectaPasos() }
         if (ajustes.esAdmin) {
-            op(getString(if (ajustes.accionesAdmin) R.string.op_acciones_si else R.string.op_acciones_no)) {
-                ajustes.accionesAdmin = !ajustes.accionesAdmin
-                if (ajustes.accionesAdmin) AccionesAdmin.muestra(this) else AccionesAdmin.quita(this)
+            h.seccion(R.string.hoja_admin)
+            h.fila(R.string.op_panel_admin) { abreAdmin() }
+            h.interruptor(R.string.op_acciones, valor = ajustes.accionesAdmin) { si ->
+                ajustes.accionesAdmin = si
+                if (si) AccionesAdmin.muestra(this) else AccionesAdmin.quita(this)
             }
         }
-        op(getString(R.string.menu_actualizar)) { buscaActualizacion() }
-        op(getString(R.string.menu_diagnostico)) { muestraDiagnostico() }
-        op(getString(R.string.menu_cerrar)) { cierraConGuardado() }
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.menu_titulo, BuildConfig.VERSION_NAME))
-            .setItems(opciones.map { it.first }.toTypedArray()) { _, i -> opciones[i].second() }
-            .setNegativeButton(R.string.menu_seguir, null)
-            .show()
+        h.seccion(R.string.hoja_app)
+        h.fila(R.string.menu_actualizar) { buscaActualizacion() }
+        h.fila(R.string.menu_diagnostico) { muestraDiagnostico() }
+        h.botones(R.string.menu_minimizar, { moveTaskToBack(true) }, R.string.op_cerrar, { cierraConGuardado() })
+        h.muestra()
     }
 
     // ───────────────────────── Admin ─────────────────────────
@@ -422,7 +397,6 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             if (res != ApiJuego.Resultado.OK) return@launch
             val admin = ReglasWeb.esAdmin(cuerpo)
             ajustes.esAdmin = admin
-            botonAdmin.visibility = if (admin) View.VISIBLE else View.GONE
             if (admin && ajustes.accionesAdmin) AccionesAdmin.muestra(this@MainActivity) else AccionesAdmin.quita(this@MainActivity)
         }
     }
@@ -441,11 +415,11 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             return
         }
         val estrellas = ReglasWeb.ESTRELLAS_INCURSION.toList()
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        AlertDialog.Builder(this, R.style.Dialogo_Esmeralda)
             .setTitle(R.string.acciones_forzar_incursion)
             .setItems(estrellas.map { "★$it" }.toTypedArray()) { _, i ->
                 val n = estrellas[i]
-                AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                AlertDialog.Builder(this, R.style.Dialogo_Esmeralda)
                     .setTitle(R.string.acciones_forzar_incursion)
                     .setMessage(getString(R.string.forzar_confirma, n))
                     .setPositiveButton(R.string.forzar_si) { _, _ -> forzarIncursion(n) }
@@ -517,7 +491,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
                 if (Build.VERSION.SDK_INT < 34) {
                     ofreceHealthConnect()
                 } else {
-                    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    AlertDialog.Builder(this, R.style.Dialogo_Esmeralda)
                         .setTitle(R.string.pasos_sin_hc_titulo)
                         .setMessage(R.string.pasos_sin_hc_imposible)
                         .setPositiveButton(android.R.string.ok, null)
@@ -527,7 +501,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     }
 
     private fun ofreceHealthConnect() {
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        AlertDialog.Builder(this, R.style.Dialogo_Esmeralda)
             .setTitle(R.string.pasos_sin_hc_titulo)
             .setMessage(R.string.pasos_sin_hc)
             .setPositiveButton(R.string.pasos_abrir_play) { _, _ ->
@@ -613,7 +587,8 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
         val titulo = TextView(this)
         titulo.text = getString(R.string.app_name)
-        titulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+        titulo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+        titulo.typeface = android.graphics.Typeface.DEFAULT_BOLD
         titulo.setTextColor(ContextCompat.getColor(this, R.color.texto))
         titulo.gravity = Gravity.CENTER
         titulo.setPadding(0, dp(12), 0, dp(12))
@@ -621,23 +596,26 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
         textoLogin = TextView(this)
         textoLogin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        textoLogin.setTextColor(ContextCompat.getColor(this, R.color.texto))
+        textoLogin.setTextColor(ContextCompat.getColor(this, R.color.texto_medio))
+        textoLogin.setLineSpacing(0f, 1.2f)
         textoLogin.gravity = Gravity.CENTER
         textoLogin.setPadding(0, 0, 0, dp(24))
         l.addView(textoLogin)
 
         val iniciar = Button(this)
         iniciar.text = getString(R.string.login_boton)
+        estiloBoton(iniciar, R.drawable.boton_acento, R.color.sobre_acento)
         iniciar.setOnClickListener { abreLogin() }
-        l.addView(iniciar)
+        l.addView(iniciar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
         botonJugar = Button(this)
         botonJugar.text = getString(R.string.login_jugar_ya)
+        estiloBoton(botonJugar, R.drawable.boton_borde, R.color.texto)
         botonJugar.setOnClickListener {
             val d = almacen.lee()
             if (d != null && Sesion.valida(d, ahora())) cargaJuego(d) else arranca()
         }
-        l.addView(botonJugar)
+        l.addView(botonJugar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(12) })
 
         val version = TextView(this)
         version.text = getString(R.string.version_y_actualizar, BuildConfig.VERSION_NAME)
@@ -650,6 +628,15 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
         l.visibility = View.GONE
         return l
+    }
+
+    private fun estiloBoton(b: Button, fondo: Int, colorTexto: Int) {
+        b.isAllCaps = false
+        b.stateListAnimator = null
+        b.setBackgroundResource(fondo)
+        b.setTextColor(ContextCompat.getColor(this, colorTexto))
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        b.typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
 
     private fun muestraLogin(mensaje: String, puedeJugar: Boolean) {
@@ -666,39 +653,18 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         } else if (w != null && paginaVisible) {
             // Primero la web cierra lo que tenga abierto (sección, chat, menú); si no cerró nada, lo de siempre.
             w.evaluateJavascript(ReglasWeb.JS_ATRAS) { r ->
-                if (r != "true") {
+                if (r == "true") {
+                    barraApp.activo = null
+                } else {
                     val v = webView
-                    if (v != null && v.canGoBack()) v.goBack() else menu()
+                    if (v != null && v.canGoBack()) v.goBack() else menuApp()
                 }
             }
         } else if (w != null && w.canGoBack()) {
             w.goBack()
         } else {
-            menu()
+            menuApp()
         }
-    }
-
-    private fun menu() {
-        val opciones = arrayOf(
-            getString(R.string.menu_minimizar),
-            getString(R.string.menu_actualizar),
-            getString(R.string.menu_pasos),
-            getString(R.string.menu_diagnostico),
-            getString(R.string.menu_cerrar),
-        )
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.menu_titulo, BuildConfig.VERSION_NAME))
-            .setItems(opciones) { _, i ->
-                when (i) {
-                    0 -> moveTaskToBack(true)
-                    1 -> buscaActualizacion()
-                    2 -> conectaPasos()
-                    3 -> muestraDiagnostico()
-                    4 -> cierraConGuardado()
-                }
-            }
-            .setNegativeButton(R.string.menu_seguir, null)
-            .show()
     }
 
     // ───────────────────────── Diagnóstico ─────────────────────────
@@ -750,7 +716,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         t.setPadding(dp(20), dp(12), dp(20), dp(12))
         val desliza = ScrollView(this)
         desliza.addView(t)
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        AlertDialog.Builder(this, R.style.Dialogo_Esmeralda)
             .setTitle(R.string.menu_diagnostico)
             .setView(desliza)
             .setPositiveButton(R.string.diagnostico_copiar) { _, _ ->
@@ -927,7 +893,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
 
     private fun ofreceActualizacion(n: Actualizacion.Nueva) {
         if (isFinishing || isDestroyed) return
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.Dialogo_Esmeralda)
             .setTitle(R.string.actualizar_titulo)
             .setMessage(getString(R.string.actualizar_mensaje, n.nombre, BuildConfig.VERSION_NAME))
             .setPositiveButton(R.string.actualizar_si) { _, _ -> actualiza(n) }
@@ -939,7 +905,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
     private fun actualiza(n: Actualizacion.Nueva) {
         if (!packageManager.canRequestPackageInstalls()) {
             pendienteDePermiso = n
-            AlertDialog.Builder(this)
+            AlertDialog.Builder(this, R.style.Dialogo_Esmeralda)
                 .setTitle(R.string.actualizar_titulo)
                 .setMessage(R.string.actualizar_permiso)
                 .setPositiveButton(R.string.actualizar_permiso_ir) { _, _ ->
@@ -957,13 +923,26 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         actualizando = true
         webView?.evaluateJavascript(PuenteJs.JS_SUBE_YA, null) // que la partida suba mientras se descarga
         val barra = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; isIndeterminate = true }
+        val porcentaje = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.texto))
+            gravity = Gravity.END
+        }
+        val nota = TextView(this).apply {
+            text = getString(R.string.actualizar_nota)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.texto_suave))
+            setPadding(0, dp(10), 0, 0)
+        }
         val caja = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val m = (20 * resources.displayMetrics.density).toInt()
-            setPadding(m, m / 2, m, 0)
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+            addView(porcentaje)
             addView(barra)
+            addView(nota)
         }
-        val dialogo = AlertDialog.Builder(this)
+        val dialogo = AlertDialog.Builder(this, R.style.Dialogo_Esmeralda)
             .setTitle(getString(R.string.actualizar_descargando, n.nombre))
             .setView(caja)
             .setCancelable(false)
@@ -971,6 +950,7 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
         lifecycleScope.launch {
             val apk = Actualizador.descarga(this@MainActivity, n.url) { p ->
                 if (p >= 0) { barra.isIndeterminate = false; barra.progress = p }
+                porcentaje.text = ReglasBarra.textoProgreso(p)
             }
             dialogo.dismiss()
             actualizando = false
@@ -991,9 +971,40 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             return
         }
         esperandoCierre = true
-        Toast.makeText(this, R.string.cerrando_subiendo, Toast.LENGTH_SHORT).show()
+        muestraCierre()
         w.evaluateJavascript(PuenteJs.JS_SUBE_PARA_CERRAR, null)
         principal.postDelayed(cierreAgotado, ESPERA_CIERRE_MS)
+    }
+
+    /** Pantalla «Guardando tu partida…» encima de todo mientras se sube antes de cerrar. */
+    private fun muestraCierre() {
+        if (vistaCierre != null) return
+        val l = LinearLayout(this)
+        l.orientation = LinearLayout.VERTICAL
+        l.gravity = Gravity.CENTER
+        l.setPadding(dp(40), dp(40), dp(40), dp(40))
+        l.setBackgroundColor(ContextCompat.getColor(this, R.color.fondo))
+        l.isClickable = true
+        val rueda = ProgressBar(this, null, android.R.attr.progressBarStyleLarge)
+        rueda.indeterminateTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.acento))
+        l.addView(rueda)
+        val t = TextView(this)
+        t.text = getString(R.string.cierre_titulo)
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+        t.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        t.setTextColor(ContextCompat.getColor(this, R.color.texto))
+        t.gravity = Gravity.CENTER
+        t.setPadding(0, dp(22), 0, dp(10))
+        l.addView(t)
+        val s = TextView(this)
+        s.text = getString(R.string.cierre_texto)
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        s.setTextColor(ContextCompat.getColor(this, R.color.texto_medio))
+        s.gravity = Gravity.CENTER
+        s.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        l.addView(s)
+        caja.addView(l, llenar())
+        vistaCierre = l
     }
 
     private fun terminaDeVerdad() {
@@ -1039,9 +1050,12 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
             )
             v.setPadding(hueco.left, hueco.top, hueco.right, hueco.bottom)
-            // Con el teclado fuera (chat), la barra se esconde para dejar sitio.
-            if (::barra.isInitialized) {
-                barra.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
+            // La barra de Android (aunque esté escondida): la de la app va siempre por encima, para que deslizar
+            // desde abajo no toque sus botones. Con el teclado fuera (chat), la barra se esconde para dejar sitio.
+            val nav = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())
+            navAbajo = nav.bottom
+            if (::barraApp.isInitialized) {
+                barraApp.insets(nav.left, nav.right, nav.bottom, insets.isVisible(WindowInsetsCompat.Type.ime()))
             }
             insets
         }

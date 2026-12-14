@@ -3,6 +3,14 @@
     <!-- Mismo color de fondo que la PWA (manifest: background_color) -->
     <color name="fondo">#0B1A14</color>
     <color name="texto">#E8F5EE</color>
+    <color name="texto_medio">#C9DED3</color>
     <color name="texto_suave">#8FB5A3</color>
     <color name="barra">#12261D</color>
+    <color name="borde">#1F3D2F</color>
+    <color name="apagado">#3A5C4C</color>
+    <color name="acento">#3DDC97</color>
+    <color name="acento_suave">#293DDC97</color>
+    <color name="sobre_acento">#062014</color>
+    <color name="aviso">#F5C76B</color>
+    <color name="peligro">#F8B4A6</color>
 </resources>

@@ -18,6 +18,11 @@ class Ajustes(ctx: Context) {
         get() = p.getBoolean("acciones_admin", false)
         set(v) = p.edit().putBoolean("acciones_admin", v).apply()
 
+    /** La barra de abajo escondida (queda solo el botón redondo de KairOS). */
+    var barraOculta: Boolean
+        get() = p.getBoolean("barra_oculta", false)
+        set(v) = p.edit().putBoolean("barra_oculta", v).apply()
+
     /** Último `admin` que dijo `/api/me` (para pintar la barra al instante; se vuelve a preguntar). */
     var esAdmin: Boolean
         get() = p.getBoolean("es_admin", false)

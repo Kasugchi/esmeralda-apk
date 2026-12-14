@@ -18,6 +18,7 @@
 
     <!-- Menú (botón Atrás) -->
     <string name="menu_titulo">Esmeralda %1$s</string>
+    <string name="menu_version">versión %1$s</string>
     <string name="menu_minimizar">Minimizar</string>
     <string name="menu_actualizar">Buscar actualización</string>
 
@@ -53,7 +54,6 @@
     <string name="notif_subida_dudosa_texto">Abre Esmeralda para comprobarlo: la partida local sigue en el móvil.</string>
     <string name="notif_guardando">Guardando la partida…</string>
     <string name="notif_guardando_texto">Esmeralda se cerrará en cuanto la partida esté en la nube.</string>
-    <string name="cerrando_subiendo">Subiendo la partida antes de cerrar…</string>
 
     <!-- Pasos (Health Connect) -->
     <string name="privacidad_titulo">Esmeralda y tus datos de salud</string>
@@ -74,20 +74,31 @@
     <string name="canal_chat">Chat</string>
     <string name="canal_admin">Admin</string>
 
-    <!-- Barra inferior y opciones -->
+    <!-- Barra inferior y menú -->
     <string name="barra_chat">Chat</string>
-    <string name="barra_mapa">Mapa</string>
     <string name="barra_equipo">Equipo</string>
-    <string name="barra_opciones">Opciones</string>
-    <string name="barra_admin">Admin</string>
-    <string name="op_juego">⚙️ Opciones del juego</string>
-    <string name="op_pantalla_simple">Pantalla: simple (tocar para doble)</string>
-    <string name="op_pantalla_doble">Pantalla: doble (tocar para simple)</string>
-    <string name="op_ver_pasos">🚶 Ver mis pasos</string>
-    <string name="op_vibracion_si">Vibración: sí</string>
-    <string name="op_vibracion_no">Vibración: no</string>
-    <string name="op_acciones_si">Acciones de admin en notificación: sí</string>
-    <string name="op_acciones_no">Acciones de admin en notificación: no</string>
+    <string name="barra_kairos">KairOS</string>
+    <string name="barra_senda">La Senda</string>
+    <string name="barra_menu">Menú</string>
+    <string name="barra_ocultar">Ocultar la barra</string>
+    <string name="hoja_partida">Partida</string>
+    <string name="hoja_ajustes">Ajustes</string>
+    <string name="hoja_admin">Admin</string>
+    <string name="hoja_app">App</string>
+    <string name="op_juego">Opciones del juego</string>
+    <string name="op_mapa">Mapa</string>
+    <string name="op_pantalla_doble">Pantalla doble</string>
+    <string name="op_pantalla_doble_sub">El juego arriba y la sección debajo</string>
+    <string name="op_vibracion">Vibración</string>
+    <string name="op_pasos">Pasos (Health Connect)</string>
+    <string name="op_pasos_si">Conectados</string>
+    <string name="op_pasos_no">Conectar</string>
+    <string name="op_panel_admin">Panel de admin</string>
+    <string name="op_acciones">Acciones en la notificación</string>
+    <string name="op_cerrar">Cerrar y guardar</string>
+    <string name="cierre_titulo">Guardando tu partida…</string>
+    <string name="cierre_texto">Esmeralda se cerrará en cuanto termine de subirla (como mucho, 10 segundos).</string>
+    <string name="actualizar_nota">Tu partida se sube mientras tanto. Al acabar, Android te preguntará «¿Actualizar?».</string>
 
     <!-- Admin -->
     <string name="canal_acciones_admin">Acciones de admin</string>
