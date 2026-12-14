@@ -31,6 +31,20 @@ object ReglasBarra {
         return if (oculta) n + hueco else n + barra - circulo / 2
     }
 
+    /**
+     * El botón redondo con la barra oculta se puede arrastrar. Su sitio se guarda como fracción (0..1) del hueco
+     * libre entre [min] y [max] (px), para que valga igual al girar la pantalla. Sin hueco, al centro.
+     */
+    fun aFraccion(posicion: Float, min: Int, max: Int): Float =
+        if (max <= min) 0.5f else ((posicion - min) / (max - min)).coerceIn(0f, 1f)
+
+    /** De fracción a px, siempre dentro del hueco libre (y nunca por debajo de [min], aunque no quepa). */
+    fun desdeFraccion(f: Float, min: Int, max: Int): Int =
+        if (max <= min) min else min + Math.round(f.coerceIn(0f, 1f) * (max - min))
+
+    /** El dedo se ha movido más que [umbral] px: es un arrastre, no un toque. */
+    fun esArrastre(dx: Float, dy: Float, umbral: Int): Boolean = dx * dx + dy * dy > umbral.toFloat() * umbral
+
     /** «62 %» (vacío si aún no se sabe el tamaño de la descarga). */
     fun textoProgreso(p: Int): String = if (p < 0) "" else "${p.coerceAtMost(100)} %"
 }

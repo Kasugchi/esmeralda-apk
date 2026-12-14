@@ -3,7 +3,9 @@ package cc.crove.esmeralda
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.util.TypedValue
+import android.annotation.SuppressLint
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -16,7 +18,8 @@ import androidx.core.content.ContextCompat
 /**
  * La barra de abajo (diseño B): Chat · Equipo · [KairOS] · La Senda · Menú, con el botón redondo de KairOS en el
  * centro. Se puede ocultar con la pestaña de la derecha (queda solo el botón redondo, que la vuelve a sacar) y
- * nunca pisa la barra de Android: deja debajo su alto aunque esté escondida (pantalla completa).
+ * nunca pisa la barra de Android: deja debajo su alto aunque esté escondida (pantalla completa). Con la barra
+ * oculta, el botón redondo se puede arrastrar a otro sitio (se guarda; tocarlo sin arrastrar saca la barra).
  *
  * [barra] va al final de [columna] (debajo del juego); [circulo] y [pestana] van encima de todo, en la caja raíz.
  */
@@ -35,6 +38,7 @@ class BarraApp(
     private var nav = 0
     private var navIzq = 0
     private var navDer = 0
+    private var arriba = 0
     private var teclado = false
     private var horizontal = false
     private var etiquetaCentro: TextView? = null
@@ -100,6 +104,8 @@ class BarraApp(
             }
         }
 
+        arrastre()
+
         pestana.setBackgroundResource(R.drawable.pestana)
         pestana.setImageResource(R.drawable.ic_bajar)
         pestana.imageTintList = ColorStateList.valueOf(color(R.color.texto_suave))
@@ -112,8 +118,9 @@ class BarraApp(
         pinta()
     }
 
-    /** Lo que ocupa la barra de Android (aunque esté escondida) y si el teclado está fuera. */
-    fun insets(izq: Int, der: Int, abajo: Int, conTeclado: Boolean) {
+    /** Lo que ocupan las barras de Android (aunque estén escondidas) y si el teclado está fuera. */
+    fun insets(izq: Int, der: Int, abajo: Int, conTeclado: Boolean, arribaSistema: Int = 0) {
+        arriba = arribaSistema
         navIzq = izq
         navDer = der
         nav = abajo
@@ -139,8 +146,13 @@ class BarraApp(
         columna.setPadding(navIzq, 0, navDer, if (oculta && !teclado) nav else 0)
 
         val tam = dp(if (oculta) 56 else if (horizontal) 52 else 64)
-        circulo.layoutParams = FrameLayout.LayoutParams(tam, tam, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also {
-            it.bottomMargin = ReglasBarra.margenCirculo(oculta, nav, alto, tam, dp(12))
+        if (oculta) {
+            circulo.layoutParams = FrameLayout.LayoutParams(tam, tam, Gravity.TOP or Gravity.START)
+            colocaOculto()
+        } else {
+            circulo.layoutParams = FrameLayout.LayoutParams(tam, tam, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also {
+                it.bottomMargin = ReglasBarra.margenCirculo(false, nav, alto, tam, dp(12))
+            }
         }
         circulo.alpha = if (oculta) 0.9f else 1f
         circulo.visibility = if (teclado) View.GONE else View.VISIBLE
@@ -150,6 +162,84 @@ class BarraApp(
             it.rightMargin = navDer + dp(10)
         }
         pestana.visibility = if (oculta || teclado) View.GONE else View.VISIBLE
+    }
+
+    /**
+     * Hueco libre del botón oculto (px, contados desde el relleno de la caja, que ya deja la muesca): [minX, maxX,
+     * minY, maxY], fuera de las barras de Android aunque estén escondidas. Null si la pantalla aún no tiene tamaño.
+     */
+    private fun limites(): IntArray? {
+        val caja = circulo.parent as? View ?: return null
+        if (caja.width == 0 || caja.height == 0) return null
+        val ancho = caja.width - caja.paddingLeft - caja.paddingRight
+        val alto = caja.height - caja.paddingTop - caja.paddingBottom
+        val tam = circulo.layoutParams.width
+        val m = dp(8)
+        val izq = (navIzq - caja.paddingLeft).coerceAtLeast(0) + m
+        val der = (navDer - caja.paddingRight).coerceAtLeast(0) + m
+        val sup = (arriba - caja.paddingTop).coerceAtLeast(0) + m
+        val inf = ReglasBarra.margenCirculo(true, nav - caja.paddingBottom, 0, tam, dp(12))
+        return intArrayOf(izq, ancho - der - tam, sup, alto - inf - tam)
+    }
+
+    /** Pone el botón oculto en su sitio guardado (si la pantalla aún no se ha medido, en cuanto se mida). */
+    private fun colocaOculto() {
+        val l = limites() ?: run { circulo.post { if (ajustes.barraOculta && limites() != null) colocaOculto() }; return }
+        val lp = circulo.layoutParams as FrameLayout.LayoutParams
+        lp.leftMargin = ReglasBarra.desdeFraccion(ajustes.circuloX, l[0], l[1])
+        lp.topMargin = ReglasBarra.desdeFraccion(ajustes.circuloY, l[2], l[3])
+        circulo.layoutParams = lp
+    }
+
+    /** Con la barra oculta, el botón redondo se arrastra; un toque sin moverlo sigue siendo un clic. */
+    @SuppressLint("ClickableViewAccessibility") // el toque sin arrastre llama a performClick()
+    private fun arrastre() {
+        var x0 = 0f
+        var y0 = 0f
+        var izq0 = 0
+        var arr0 = 0
+        var arrastrando = false
+        circulo.setOnTouchListener { v, e ->
+            if (!ajustes.barraOculta) return@setOnTouchListener false
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    x0 = e.rawX
+                    y0 = e.rawY
+                    izq0 = lp.leftMargin
+                    arr0 = lp.topMargin
+                    arrastrando = false
+                    v.isPressed = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - x0
+                    val dy = e.rawY - y0
+                    if (!arrastrando && ReglasBarra.esArrastre(dx, dy, dp(8))) {
+                        arrastrando = true
+                        v.isPressed = false
+                    }
+                    if (arrastrando) {
+                        val l = limites() ?: return@setOnTouchListener true
+                        lp.leftMargin = (izq0 + dx.toInt()).coerceIn(l[0], maxOf(l[0], l[1]))
+                        lp.topMargin = (arr0 + dy.toInt()).coerceIn(l[2], maxOf(l[2], l[3]))
+                        v.layoutParams = lp
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false
+                    if (arrastrando) {
+                        limites()?.let { l ->
+                            ajustes.circuloX = ReglasBarra.aFraccion(lp.leftMargin.toFloat(), l[0], l[1])
+                            ajustes.circuloY = ReglasBarra.aFraccion(lp.topMargin.toFloat(), l[2], l[3])
+                        }
+                    } else {
+                        v.performClick()
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> v.isPressed = false
+            }
+            true
+        }
     }
 
     private fun pinta() {

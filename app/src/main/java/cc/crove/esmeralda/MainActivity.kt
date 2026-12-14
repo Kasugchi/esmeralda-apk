@@ -1055,7 +1055,10 @@ class MainActivity : ComponentActivity(), PuenteJs.Anfitrion {
             val nav = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())
             navAbajo = nav.bottom
             if (::barraApp.isInitialized) {
-                barraApp.insets(nav.left, nav.right, nav.bottom, insets.isVisible(WindowInsetsCompat.Type.ime()))
+                barraApp.insets(
+                    nav.left, nav.right, nav.bottom, insets.isVisible(WindowInsetsCompat.Type.ime()),
+                    insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top,
+                )
             }
             insets
         }
