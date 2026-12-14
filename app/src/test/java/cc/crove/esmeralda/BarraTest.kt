@@ -1,6 +1,7 @@
 package cc.crove.esmeralda
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,5 +52,25 @@ class BarraTest {
         assertEquals("0 %", ReglasBarra.textoProgreso(0))
         assertEquals("62 %", ReglasBarra.textoProgreso(62))
         assertEquals("100 %", ReglasBarra.textoProgreso(140))
+    }
+
+    @Test
+    fun elCirculoOcultoSeArrastraSinSalirseDeLaPantalla() {
+        // La posición se guarda en fracción (0..1) del hueco libre: vale igual en vertical y en horizontal
+        assertEquals(0f, ReglasBarra.aFraccion(posicion = 10f, min = 20, max = 220), 0.001f) // más allá del borde
+        assertEquals(0.5f, ReglasBarra.aFraccion(posicion = 120f, min = 20, max = 220), 0.001f)
+        assertEquals(1f, ReglasBarra.aFraccion(posicion = 500f, min = 20, max = 220), 0.001f)
+        assertEquals(0.5f, ReglasBarra.aFraccion(posicion = 50f, min = 100, max = 100), 0.001f) // sin hueco: al centro
+        assertEquals(20, ReglasBarra.desdeFraccion(-1f, min = 20, max = 220))
+        assertEquals(120, ReglasBarra.desdeFraccion(0.5f, min = 20, max = 220))
+        assertEquals(220, ReglasBarra.desdeFraccion(3f, min = 20, max = 220))
+        assertEquals(100, ReglasBarra.desdeFraccion(0.7f, min = 100, max = 40)) // pantalla diminuta: nunca por debajo de min
+    }
+
+    @Test
+    fun unToqueNoEsUnArrastre() {
+        assertFalse(ReglasBarra.esArrastre(dx = 3f, dy = -4f, umbral = 8)) // un dedo que tiembla: es un toque
+        assertTrue(ReglasBarra.esArrastre(dx = 6f, dy = 8f, umbral = 8))
+        assertTrue(ReglasBarra.esArrastre(dx = 0f, dy = -30f, umbral = 8))
     }
 }
